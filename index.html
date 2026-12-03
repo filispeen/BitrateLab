@@ -1,277 +1,507 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bitrate Calculator</title>
-  <meta name="google-site-verification" content="5dhdcjCdEcTtcSKfwOkE83yxIT5xNjlvKWwuRYS8ozg" />
-  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+  <meta name="color-scheme" content="dark light">
+  <title>Bitrate Calculator — Video Encoding &amp; FFmpeg Builder</title>
+  <meta name="description" content="Calculate optimal video bitrates, estimate file sizes by duration and audio track, and generate OS- and hardware-aware FFmpeg commands.">
+  <meta name="google-site-verification" content="5dhdcjCdEcTtcSKfwOkE83yxIT5xNjlvKWwuRYS8ozg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to calculator</a>
 
-<div class="container">
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="header-top">
+        <span class="eyebrow">Video Encoding Utility</span>
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to light theme" aria-pressed="false">
+          <svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+          <span class="theme-toggle-text" id="themeToggleText">Light</span>
+        </button>
+      </div>
+      <h1>Bitrate <span>Calculator</span></h1>
+      <p class="subtitle">Calculate optimal video bitrates, estimate file sizes, and generate hardware-aware FFmpeg commands.</p>
+    </header>
 
-  <header>
-    <div class="label-tag">// video tool</div>
-    <h1>Bitrate<br><span>Calculator</span></h1>
-    <p class="subtitle">Calculate the optimal bitrate for your video encoding</p>
-  </header>
+    <main id="main-content" tabindex="-1" class="workspace-grid">
+      <!-- LEFT COLUMN: INPUTS & CONFIGURATION -->
+      <section class="input-column" aria-label="Encoding parameters">
+        <h2 class="visually-hidden">Encoding Parameters</h2>
 
-  <!-- Resolution + FPS -->
-  <div class="grid">
-    <div class="field">
-      <div class="field-label"><span class="dot"></span>Resolution</div>
-      <select id="resolution" onchange="onResChange()">
-        <option value="426x240">240p — 426×240</option>
-        <option value="640x360">360p — 640×360</option>
-        <option value="854x480">480p — 854×480</option>
-        <option value="1280x720" selected>720p — 1280×720</option>
-        <option value="1920x1080">1080p — 1920×1080</option>
-        <option value="2560x1440">1440p — 2560×1440</option>
-        <option value="3840x2160">4K — 3840×2160</option>
-        <option value="7680x4320">8K — 7680×4320</option>
-        <option value="custom">Custom...</option>
-      </select>
-    </div>
-    <div class="field">
-      <div class="field-label"><span class="dot"></span>Frame Rate</div>
-      <select id="fps" onchange="onFpsChange()">
-        <option value="24">24 fps — Cinema</option>
-        <option value="25">25 fps — PAL</option>
-        <option value="30" selected>30 fps — Standard</option>
-        <option value="48">48 fps — HFR</option>
-        <option value="60">60 fps — Smooth</option>
-        <option value="90">90 fps — VR / Gaming</option>
-        <option value="120">120 fps — High Speed</option>
-        <option value="240">240 fps — Slow-motion</option>
-        <option value="custom">Custom...</option>
-      </select>
-    </div>
+        <!-- 1. Resolution & Frame Rate -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title"><span class="dot dot--primary" aria-hidden="true"></span>Video Format</h3>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="resolution">Resolution</label>
+              <div class="select-wrap">
+                <select id="resolution" name="resolution">
+                  <option value="426x240">240p — 426×240</option>
+                  <option value="640x360">360p — 640×360</option>
+                  <option value="854x480">480p — 854×480</option>
+                  <option value="1280x720" selected>720p — 1280×720</option>
+                  <option value="1920x1080">1080p — 1920×1080</option>
+                  <option value="2560x1440">1440p — 2560×1440</option>
+                  <option value="3840x2160">4K — 3840×2160</option>
+                  <option value="7680x4320">8K — 7680×4320</option>
+                  <option value="custom">Custom...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="fps">Frame Rate</label>
+              <div class="select-wrap">
+                <select id="fps" name="fps">
+                  <option value="24">24 fps — Cinema</option>
+                  <option value="25">25 fps — PAL</option>
+                  <option value="30" selected>30 fps — Standard</option>
+                  <option value="48">48 fps — HFR</option>
+                  <option value="60">60 fps — Smooth</option>
+                  <option value="90">90 fps — VR / Gaming</option>
+                  <option value="120">120 fps — High Speed</option>
+                  <option value="240">240 fps — Slow-motion</option>
+                  <option value="custom">Custom...</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Conditional Custom Resolution -->
+          <div class="field-grid custom-row" id="customResWrap" hidden>
+            <div class="field">
+              <label class="field-label" for="customW">Width (px)</label>
+              <input type="number" id="customW" value="1920" min="1" max="15360" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label class="field-label" for="customH">Height (px)</label>
+              <input type="number" id="customH" value="1080" min="1" max="8640" inputmode="numeric">
+            </div>
+          </div>
+
+          <!-- Conditional Custom FPS -->
+          <div class="field-grid custom-row" id="customFpsWrap" hidden>
+            <div class="field">
+              <label class="field-label" for="customFps">Custom FPS</label>
+              <input type="number" id="customFps" value="60" min="1" max="960" inputmode="numeric">
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Codec Selection -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title"><span class="dot dot--primary" aria-hidden="true"></span>Codec</h3>
+            <span class="panel-meta">19 encoders</span>
+          </div>
+
+          <div class="codec-buttons" role="group" aria-label="Video codec">
+            <button type="button" class="codec-btn" data-codec="H.264" data-ffcodec="libx264" data-factor="1.0" aria-pressed="false">
+              <span class="codec-name">H.264 / AVC</span>
+              <span class="efficiency">Baseline · Standard</span>
+            </button>
+            <button type="button" class="codec-btn active" data-codec="H.265" data-ffcodec="libx265" data-factor="0.55" aria-pressed="true">
+              <span class="codec-name">H.265 / HEVC</span>
+              <span class="efficiency">+45% efficiency</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="H.266 / VVC" data-ffcodec="libvvenc" data-factor="0.28" aria-pressed="false">
+              <span class="codec-name">H.266 / VVC</span>
+              <span class="efficiency">+72% efficiency</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="VP8" data-ffcodec="libvpx" data-factor="1.05" aria-pressed="false">
+              <span class="codec-name">VP8</span>
+              <span class="efficiency">Google · WebM</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="VP9" data-ffcodec="libvpx-vp9" data-factor="0.6" aria-pressed="false">
+              <span class="codec-name">VP9</span>
+              <span class="efficiency">+40% efficiency</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="AV1" data-ffcodec="libsvtav1" data-factor="0.4" aria-pressed="false">
+              <span class="codec-name">AV1</span>
+              <span class="efficiency">+60% efficiency</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="MPEG-2" data-ffcodec="mpeg2video" data-factor="1.8" aria-pressed="false">
+              <span class="codec-name">MPEG-2</span>
+              <span class="efficiency">Broadcast · DVD</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="MPEG-4" data-ffcodec="mpeg4" data-factor="1.1" aria-pressed="false">
+              <span class="codec-name">MPEG-4 / DivX</span>
+              <span class="efficiency">Legacy standard</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="Theora" data-ffcodec="libtheora" data-factor="1.15" aria-pressed="false">
+              <span class="codec-name">Theora</span>
+              <span class="efficiency">Open · OGG</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="ProRes 422 LT" data-ffcodec="prores_ks" data-ffprofile="lt" data-factor="2.8" aria-pressed="false">
+              <span class="codec-name">ProRes 422 LT</span>
+              <span class="efficiency">Apple · Lightweight</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="ProRes 422" data-ffcodec="prores_ks" data-ffprofile="standard" data-factor="4.0" aria-pressed="false">
+              <span class="codec-name">ProRes 422</span>
+              <span class="efficiency">Apple · Post</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="ProRes 422 HQ" data-ffcodec="prores_ks" data-ffprofile="hq" data-factor="5.2" aria-pressed="false">
+              <span class="codec-name">ProRes 422 HQ</span>
+              <span class="efficiency">Apple · High Quality</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="ProRes 4444" data-ffcodec="prores_ks" data-ffprofile="4444" data-factor="6.5" aria-pressed="false">
+              <span class="codec-name">ProRes 4444</span>
+              <span class="efficiency">Apple · VFX</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="ProRes RAW" data-ffcodec="prores_ks" data-ffprofile="4444xq" data-factor="9.0" aria-pressed="false">
+              <span class="codec-name">ProRes RAW</span>
+              <span class="efficiency">Apple · RAW</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="DNxHD" data-ffcodec="dnxhd" data-factor="4.0" aria-pressed="false">
+              <span class="codec-name">Avid DNxHD</span>
+              <span class="efficiency">1080p · Post</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="DNxHR" data-ffcodec="dnxhd" data-factor="5.5" aria-pressed="false">
+              <span class="codec-name">Avid DNxHR</span>
+              <span class="efficiency">4K · Post</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="REDCODE RAW" data-ffcodec="r10k" data-factor="1.8" aria-pressed="false">
+              <span class="codec-name">REDCODE RAW</span>
+              <span class="efficiency">RED Camera</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="BRAW" data-ffcodec="braw" data-factor="2.0" aria-pressed="false">
+              <span class="codec-name">BRAW</span>
+              <span class="efficiency">Blackmagic RAW</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="CinemaDNG" data-ffcodec="rawvideo" data-factor="12.0" aria-pressed="false">
+              <span class="codec-name">CinemaDNG</span>
+              <span class="efficiency">RAW · DCI</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. Quality Presets & Slider -->
+        <div class="panel">
+          <div class="panel-header">
+            <label class="panel-title" for="quality"><span class="dot dot--secondary" aria-hidden="true"></span>Quality</label>
+            <output class="quality-value" id="qualityLabel" for="quality">High</output>
+          </div>
+
+          <div class="quality-presets" role="group" aria-label="Quality presets">
+            <button type="button" class="preset-btn" data-q="15" aria-pressed="false" aria-describedby="tip-q15">
+              Very Low
+              <span class="tooltip" id="tip-q15" role="tooltip">
+                <span class="tooltip-name">Very Low · 15%</span>
+                Mobile streaming, preview files, messaging apps. Compression artifacts are clearly visible.
+              </span>
+            </button>
+
+            <button type="button" class="preset-btn" data-q="30" aria-pressed="false" aria-describedby="tip-q30">
+              Web / Stream
+              <span class="tooltip" id="tip-q30" role="tooltip">
+                <span class="tooltip-name">Low · 30%</span>
+                Twitch, YouTube Live, Zoom. Acceptable quality at minimal bitrate for live broadcasts.
+              </span>
+            </button>
+
+            <button type="button" class="preset-btn" data-q="50" aria-pressed="false" aria-describedby="tip-q50">
+              Social Media
+              <span class="tooltip" id="tip-q50" role="tooltip">
+                <span class="tooltip-name">Medium · 50%</span>
+                Instagram Reels, TikTok, Facebook. Best balance between quality and file size.
+              </span>
+            </button>
+
+            <button type="button" class="preset-btn active" data-q="75" aria-pressed="true" aria-describedby="tip-q75">
+              High
+              <span class="tooltip" id="tip-q75" role="tooltip">
+                <span class="tooltip-name">High · 75%</span>
+                YouTube, Vimeo, OTT platforms. Sharp detail, minimal artifacts. Recommended for publishing.
+              </span>
+            </button>
+
+            <button type="button" class="preset-btn" data-q="90" aria-pressed="false" aria-describedby="tip-q90">
+              Ultra
+              <span class="tooltip" id="tip-q90" role="tooltip">
+                <span class="tooltip-name">Ultra · 90%</span>
+                Blu-ray, archival storage, DCP. Near-lossless with large file sizes.
+              </span>
+            </button>
+
+            <button type="button" class="preset-btn" data-q="100" aria-pressed="false" aria-describedby="tip-q100">
+              Lossless
+              <span class="tooltip" id="tip-q100" role="tooltip">
+                <span class="tooltip-name">Lossless · 100%</span>
+                Master files for editing. Fully lossless, maximum bitrate. For archival and post-production only.
+              </span>
+            </button>
+          </div>
+
+          <div class="slider-wrap">
+            <input type="range" id="quality" min="1" max="100" value="75" aria-valuetext="75% — High">
+            <div class="slider-scale" aria-hidden="true">
+              <span>1%</span>
+              <span>50%</span>
+              <span>100%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Duration & Audio Track -->
+        <div class="panel" id="sizeCalcSection">
+          <div class="panel-header">
+            <h3 class="panel-title"><span class="dot dot--secondary" aria-hidden="true"></span>Duration &amp; Audio</h3>
+            <span class="rate-badge">1 sec ≈ <strong id="calcSecRate">—</strong></span>
+          </div>
+
+          <div class="duration-grid">
+            <div class="dur-inputs-group">
+              <div class="field field--compact">
+                <label class="field-label" for="durH">Hours</label>
+                <div class="dur-input-box">
+                  <input type="number" id="durH" min="0" max="999" value="0" inputmode="numeric">
+                  <span class="dur-suffix" aria-hidden="true">h</span>
+                </div>
+              </div>
+              <div class="field field--compact">
+                <label class="field-label" for="durM">Minutes</label>
+                <div class="dur-input-box">
+                  <input type="number" id="durM" min="0" max="59" value="10" inputmode="numeric">
+                  <span class="dur-suffix" aria-hidden="true">m</span>
+                </div>
+              </div>
+              <div class="field field--compact">
+                <label class="field-label" for="durS">Seconds</label>
+                <div class="dur-input-box">
+                  <input type="number" id="durS" min="0" max="59" value="0" inputmode="numeric">
+                  <span class="dur-suffix" aria-hidden="true">s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field field--compact">
+              <label class="field-label" for="audioBitrate">Audio Track</label>
+              <div class="select-wrap select-wrap--compact">
+                <select id="audioBitrate" name="audioBitrate">
+                  <option value="0">No Audio (Video Only)</option>
+                  <option value="128">128 kbps — AAC Standard</option>
+                  <option value="192" selected>192 kbps — AAC High (Default)</option>
+                  <option value="256">256 kbps — AAC Studio</option>
+                  <option value="320">320 kbps — AAC Max</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="dur-presets-wrap">
+            <span class="presets-title">Quick Presets</span>
+            <div class="dur-presets" role="group" aria-label="Duration presets">
+              <button type="button" class="dur-preset-btn" data-dur="15" data-h="0" data-m="0" data-s="15" aria-pressed="false">15s</button>
+              <button type="button" class="dur-preset-btn" data-dur="30" data-h="0" data-m="0" data-s="30" aria-pressed="false">30s</button>
+              <button type="button" class="dur-preset-btn" data-dur="60" data-h="0" data-m="1" data-s="0" aria-pressed="false">1m</button>
+              <button type="button" class="dur-preset-btn" data-dur="180" data-h="0" data-m="3" data-s="0" aria-pressed="false">3m</button>
+              <button type="button" class="dur-preset-btn" data-dur="300" data-h="0" data-m="5" data-s="0" aria-pressed="false">5m</button>
+              <button type="button" class="dur-preset-btn active" data-dur="600" data-h="0" data-m="10" data-s="0" aria-pressed="true">10m</button>
+              <button type="button" class="dur-preset-btn" data-dur="1800" data-h="0" data-m="30" data-s="0" aria-pressed="false">30m</button>
+              <button type="button" class="dur-preset-btn" data-dur="3600" data-h="1" data-m="0" data-s="0" aria-pressed="false">1h</button>
+              <button type="button" class="dur-preset-btn" data-dur="7200" data-h="2" data-m="0" data-s="0" aria-pressed="false">2h</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Hardware, Passes & Target OS -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title"><span class="dot dot--accent" aria-hidden="true"></span>Encoder &amp; Target</h3>
+          </div>
+
+          <div class="encode-options">
+            <div class="option-group">
+              <span class="option-label" id="hw-group-label">Hardware</span>
+              <div class="option-btns" role="group" aria-labelledby="hw-group-label">
+                <button type="button" class="opt-btn active" data-hw="cpu" aria-pressed="true">CPU</button>
+                <button type="button" class="opt-btn" data-hw="nvgpu" aria-pressed="false">NVIDIA GPU</button>
+                <button type="button" class="opt-btn" data-hw="amdgpu" aria-pressed="false">AMD GPU</button>
+                <button type="button" class="opt-btn" data-hw="intelgpu" aria-pressed="false">Intel GPU</button>
+              </div>
+            </div>
+
+            <div class="option-row-split">
+              <div class="option-group">
+                <span class="option-label" id="pass-group-label">Passes</span>
+                <div class="option-btns" role="group" aria-labelledby="pass-group-label">
+                  <button type="button" class="opt-btn active" data-pass="1" aria-pressed="true">1-pass</button>
+                  <button type="button" class="opt-btn" data-pass="2" aria-pressed="false">2-pass</button>
+                </div>
+              </div>
+
+              <div class="option-group">
+                <span class="option-label" id="os-group-label">Target OS</span>
+                <div class="option-btns" role="group" aria-labelledby="os-group-label">
+                  <button type="button" class="opt-btn active" data-os="linux" aria-pressed="true">Linux</button>
+                  <button type="button" class="opt-btn" data-os="mac" aria-pressed="false">macOS</button>
+                  <button type="button" class="opt-btn" data-os="windows" aria-pressed="false">Windows</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="warning-banner" id="hwWarn" role="alert" hidden>
+            <svg class="warning-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+              <path d="M12 9v4"></path>
+              <path d="M12 17h.01"></path>
+            </svg>
+            <span id="hwWarnText"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: OUTPUTS & RESULTS -->
+      <section class="output-column" aria-label="Calculated results and command">
+        <h2 class="visually-hidden">Calculated Results</h2>
+
+        <!-- 1. Primary Bitrate Result -->
+        <div class="panel panel--result">
+          <div class="panel-header">
+            <h3 class="panel-title"><span class="live-dot" aria-hidden="true"></span>Recommended Bitrate</h3>
+            <span class="copy-hint-pill">Click metrics to copy</span>
+          </div>
+
+          <button type="button" class="hero-copy-btn" id="copyMainBtn" aria-label="Copy video bitrate flag for FFmpeg">
+            <span class="result-main">
+              <span class="result-number" id="bitrateVal">8.2</span>
+              <span class="result-unit" id="bitrateUnit">Mbit/s</span>
+            </span>
+            <span class="hero-copy-meta">
+              <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+              </svg>
+              <span>Copy <code>-b:v</code> flag</span>
+            </span>
+          </button>
+
+          <div class="result-grid">
+            <button type="button" class="stat-card stat-card--copyable" id="copyMinBtn" aria-label="Copy minrate flag">
+              <span class="stat-label">Min Bitrate</span>
+              <span class="stat-value" id="bitrateMin">—</span>
+            </button>
+            <button type="button" class="stat-card stat-card--copyable" id="copyMaxBtn" aria-label="Copy maxrate flag">
+              <span class="stat-label">Max Bitrate</span>
+              <span class="stat-value" id="bitrateMax">—</span>
+            </button>
+            <div class="stat-card">
+              <span class="stat-label">Pixels / sec</span>
+              <span class="stat-value" id="pixelsPerSec">—</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Codec</span>
+              <span class="stat-value" id="codecName">H.265</span>
+            </div>
+            <button type="button" class="stat-card stat-card--copyable" id="copySizeSecBtn" aria-label="Copy size per second">
+              <span class="stat-label">Size / sec</span>
+              <span class="stat-value highlight" id="sizePerSec">—</span>
+            </button>
+            <button type="button" class="stat-card stat-card--copyable" id="copySizeMinBtn" aria-label="Copy size per minute">
+              <span class="stat-label">Size / min</span>
+              <span class="stat-value highlight" id="sizePerMin">—</span>
+            </button>
+            <button type="button" class="stat-card stat-card--copyable" id="copySizeHourBtn" aria-label="Copy size per hour">
+              <span class="stat-label">Size / hour</span>
+              <span class="stat-value highlight" id="sizePerHour">—</span>
+            </button>
+            <button type="button" class="stat-card stat-card--copyable" id="jumpSizeBtn" aria-label="Scroll to duration and file size calculator">
+              <span class="stat-label">Est. File Size</span>
+              <span class="stat-value highlight" id="sizeEstQuick">—</span>
+            </button>
+          </div>
+
+          <div class="info-box">
+            <svg class="info-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M12 16v-4"></path>
+              <path d="M12 8h.01"></path>
+            </svg>
+            <span id="infoText">Select parameters to calculate.</span>
+          </div>
+        </div>
+
+        <!-- 2. Estimated File Size Banner -->
+        <div class="panel panel--size">
+          <div class="panel-header">
+            <h3 class="panel-title"><span class="dot dot--secondary" aria-hidden="true"></span>Estimated File Size</h3>
+          </div>
+
+          <button type="button" class="size-hero-btn" id="copyCalcSizeBtn" aria-label="Copy total expected file size">
+            <span class="calc-result-headline">
+              <span class="calc-number" id="calcFileSizeVal">—</span>
+              <span class="calc-unit" id="calcFileSizeUnit">MB</span>
+            </span>
+            <span class="hero-copy-meta">
+              <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+              </svg>
+              <span>Copy size</span>
+            </span>
+          </button>
+
+          <p class="calc-formula-text" id="calcFormula">Calculating based on 1-second data rate...</p>
+
+          <div class="calc-metrics-grid">
+            <div class="metric-item">
+              <span class="metric-label">1 Sec Weight</span>
+              <span class="metric-value highlight" id="calcDetailSec">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Video Stream</span>
+              <span class="metric-value" id="calcDetailVideo">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Audio Stream</span>
+              <span class="metric-value" id="calcDetailAudio">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">VBR Range</span>
+              <span class="metric-value vbr" id="calcDetailVbr">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. FFmpeg Command Block -->
+        <div class="panel panel--ffmpeg">
+          <div class="ffmpeg-header">
+            <h3 class="panel-title"><span class="dot dot--accent" aria-hidden="true"></span>FFmpeg Command</h3>
+            <button type="button" class="ffmpeg-copy-btn" id="ffmpegCopyBtn">
+              <svg class="btn-icon btn-icon--copy" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+              </svg>
+              <svg class="btn-icon btn-icon--check" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+              <span id="ffmpegCopyLabel">Copy command</span>
+            </button>
+          </div>
+          <pre class="ffmpeg-code" tabindex="0" aria-label="Generated FFmpeg command"><code id="ffmpegCode"></code></pre>
+        </div>
+      </section>
+    </main>
   </div>
 
-  <!-- Custom FPS (shown when "Custom..." is selected) -->
-  <div class="grid" id="customFpsWrap" style="display:none;">
-    <div class="field">
-      <div class="field-label"><span class="dot" style="background:var(--accent2)"></span>Custom FPS</div>
-      <input type="number" id="customFps" value="60" min="1" max="960" oninput="calculate()">
-    </div>
-  </div>
-  <!-- Custom resolution (shown when "Custom..." is selected) -->
-  <div class="grid" id="customResWrap" style="display:none;">
-    <div class="field">
-      <div class="field-label"><span class="dot" style="background:var(--accent2)"></span>Width (px)</div>
-      <input type="number" id="customW" value="1920" min="1" oninput="calculate()">
-    </div>
-    <div class="field">
-      <div class="field-label"><span class="dot" style="background:var(--accent2)"></span>Height (px)</div>
-      <input type="number" id="customH" value="1080" min="1" oninput="calculate()">
-    </div>
-  </div>
+  <!-- Live region for screen-reader copy announcements & visual toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <!-- Codec -->
-  <div class="codec-group">
-    <div class="section-title">// codec</div>
-    <div class="codec-buttons">
-      <button class="codec-btn" data-codec="H.264" data-ffcodec="libx264" data-factor="1.0" onclick="selectCodec(this)">
-        H.264 / AVC<span class="efficiency">Baseline · Standard</span>
-      </button>
-      <button class="codec-btn active" data-codec="H.265" data-ffcodec="libx265" data-factor="0.55" onclick="selectCodec(this)">
-        H.265 / HEVC<span class="efficiency">+45% efficiency</span>
-      </button>
-      <button class="codec-btn" data-codec="H.266 / VVC" data-ffcodec="libvvenc" data-factor="0.28" onclick="selectCodec(this)">
-        H.266 / VVC<span class="efficiency">+72% efficiency</span>
-      </button>
-      <button class="codec-btn" data-codec="VP8" data-ffcodec="libvpx" data-factor="1.05" onclick="selectCodec(this)">
-        VP8<span class="efficiency">Google · WebM</span>
-      </button>
-      <button class="codec-btn" data-codec="VP9" data-ffcodec="libvpx-vp9" data-factor="0.6" onclick="selectCodec(this)">
-        VP9<span class="efficiency">+40% efficiency</span>
-      </button>
-      <button class="codec-btn" data-codec="AV1" data-ffcodec="libsvtav1" data-factor="0.4" onclick="selectCodec(this)">
-        AV1<span class="efficiency">+60% efficiency</span>
-      </button>
-      <button class="codec-btn" data-codec="MPEG-2" data-ffcodec="mpeg2video" data-factor="1.8" onclick="selectCodec(this)">
-        MPEG-2<span class="efficiency">Broadcast · DVD</span>
-      </button>
-      <button class="codec-btn" data-codec="MPEG-4" data-ffcodec="mpeg4" data-factor="1.1" onclick="selectCodec(this)">
-        MPEG-4 / DivX<span class="efficiency">Legacy standard</span>
-      </button>
-      <button class="codec-btn" data-codec="Theora" data-ffcodec="libtheora" data-factor="1.15" onclick="selectCodec(this)">
-        Theora<span class="efficiency">Open · OGG</span>
-      </button>
-      <button class="codec-btn" data-codec="ProRes 422 LT" data-ffcodec="prores_ks" data-ffprofile="lt" data-factor="2.8" onclick="selectCodec(this)">
-        ProRes 422 LT<span class="efficiency">Apple · Lightweight</span>
-      </button>
-      <button class="codec-btn" data-codec="ProRes 422" data-ffcodec="prores_ks" data-ffprofile="standard" data-factor="4.0" onclick="selectCodec(this)">
-        ProRes 422<span class="efficiency">Apple · Post</span>
-      </button>
-      <button class="codec-btn" data-codec="ProRes 422 HQ" data-ffcodec="prores_ks" data-ffprofile="hq" data-factor="5.2" onclick="selectCodec(this)">
-        ProRes 422 HQ<span class="efficiency">Apple · High Quality</span>
-      </button>
-      <button class="codec-btn" data-codec="ProRes 4444" data-ffcodec="prores_ks" data-ffprofile="4444" data-factor="6.5" onclick="selectCodec(this)">
-        ProRes 4444<span class="efficiency">Apple · VFX</span>
-      </button>
-      <button class="codec-btn" data-codec="ProRes RAW" data-ffcodec="prores_ks" data-ffprofile="4444xq" data-factor="9.0" onclick="selectCodec(this)">
-        ProRes RAW<span class="efficiency">Apple · RAW</span>
-      </button>
-      <button class="codec-btn" data-codec="DNxHD" data-ffcodec="dnxhd" data-factor="4.0" onclick="selectCodec(this)">
-        Avid DNxHD<span class="efficiency">1080p · Post</span>
-      </button>
-      <button class="codec-btn" data-codec="DNxHR" data-ffcodec="dnxhd" data-factor="5.5" onclick="selectCodec(this)">
-        Avid DNxHR<span class="efficiency">4K · Post</span>
-      </button>
-      <button class="codec-btn" data-codec="REDCODE RAW" data-ffcodec="r10k" data-factor="1.8" onclick="selectCodec(this)">
-        REDCODE RAW<span class="efficiency">RED Camera</span>
-      </button>
-      <button class="codec-btn" data-codec="BRAW" data-ffcodec="braw" data-factor="2.0" onclick="selectCodec(this)">
-        BRAW<span class="efficiency">Blackmagic RAW</span>
-      </button>
-      <button class="codec-btn" data-codec="CinemaDNG" data-ffcodec="rawvideo" data-factor="12.0" onclick="selectCodec(this)">
-        CinemaDNG<span class="efficiency">RAW · DCI</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Quality -->
-  <div class="quality-wrap">
-    <div class="quality-header">
-      <div class="quality-label"><span class="dot"></span>Quality</div>
-      <div class="quality-value" id="qualityLabel">High</div>
-    </div>
-    <div class="quality-presets">
-
-      <button class="preset-btn" data-q="15" onclick="setQuality(15, this)">
-        Very Low
-        <span class="tooltip">
-          <span class="tooltip-name">Very Low · 15%</span>
-          Mobile streaming, preview files, messaging apps. Compression artifacts are clearly visible.
-        </span>
-      </button>
-
-      <button class="preset-btn" data-q="30" onclick="setQuality(30, this)">
-        Web / Stream
-        <span class="tooltip">
-          <span class="tooltip-name">Low · 30%</span>
-          Twitch, YouTube Live, Zoom. Acceptable quality at minimal bitrate for live broadcasts.
-        </span>
-      </button>
-
-      <button class="preset-btn" data-q="50" onclick="setQuality(50, this)">
-        Social Media
-        <span class="tooltip">
-          <span class="tooltip-name">Medium · 50%</span>
-          Instagram Reels, TikTok, Facebook. Best balance between quality and file size.
-        </span>
-      </button>
-
-      <button class="preset-btn active" data-q="75" onclick="setQuality(75, this)">
-        High
-        <span class="tooltip">
-          <span class="tooltip-name">High · 75%</span>
-          YouTube, Vimeo, OTT platforms. Sharp detail, minimal artifacts. Recommended for publishing.
-        </span>
-      </button>
-
-      <button class="preset-btn" data-q="90" onclick="setQuality(90, this)">
-        Ultra
-        <span class="tooltip">
-          <span class="tooltip-name">Ultra · 90%</span>
-          Blu-ray, archival storage, DCP. Near-lossless with large file sizes.
-        </span>
-      </button>
-
-      <button class="preset-btn" data-q="100" onclick="setQuality(100, this)">
-        Lossless
-        <span class="tooltip">
-          <span class="tooltip-name">Lossless · 100%</span>
-          Master files for editing. Fully lossless, maximum bitrate. For archival and post-production only.
-        </span>
-      </button>
-
-    </div>
-    <input type="range" id="quality" min="1" max="100" value="75" oninput="onSliderChange()">
-  </div>
-
-  <!-- Result -->
-  <div class="result">
-    <div class="result-title"><span class="live-dot"></span>Result</div>
-    <div class="result-main">
-      <div class="result-number" id="bitrateVal" onclick="copyMain()">8.2</div>
-      <div class="result-unit" id="bitrateUnit">Mbit/s</div>
-      <span class="copy-hint">// click to copy as -b:v ffmpeg flag</span>
-    </div>
-
-    <div class="result-grid">
-      <div class="stat-card">
-        <div class="stat-label">Min Bitrate</div>
-        <div class="stat-value copyable" id="bitrateMin" onclick="copyStat('bitrateMin', 'min')">—</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Max Bitrate</div>
-        <div class="stat-value copyable" id="bitrateMax" onclick="copyStat('bitrateMax', 'max')">—</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Size / min</div>
-        <div class="stat-value highlight" id="sizePerMin">—</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Size / hour</div>
-        <div class="stat-value highlight" id="sizePerHour">—</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Pixels / sec</div>
-        <div class="stat-value" id="pixelsPerSec">—</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Codec</div>
-        <div class="stat-value" id="codecName">H.265</div>
-      </div>
-    </div>
-
-    <div class="info-box">
-      <span class="info-icon">ℹ</span>
-      <span id="infoText">Select parameters above to calculate.</span>
-    </div>
-  </div>
-
-  <!-- Hardware · Passes · OS -->
-  <div class="encode-options">
-    <div class="option-panel">
-      <div class="option-label"><span class="dot"></span>Hardware</div>
-      <div class="option-btns">
-        <button class="opt-btn active" data-hw="cpu"      onclick="selectHw(this)">CPU</button>
-        <button class="opt-btn"        data-hw="nvgpu"    onclick="selectHw(this)">NVIDIA GPU</button>
-        <button class="opt-btn"        data-hw="amdgpu"   onclick="selectHw(this)">AMD GPU</button>
-        <button class="opt-btn"        data-hw="intelgpu" onclick="selectHw(this)">Intel GPU</button>
-      </div>
-      <div id="hwWarn" style="display:none;margin-top:12px;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,62,108,0.35);background:rgba(255,62,108,0.07);font-size:11px;color:#ff3e6c;letter-spacing:0.03em;line-height:1.55;align-items:flex-start;gap:8px;">
-        <span style="flex-shrink:1">⚠</span>
-      </div>
-    </div>
-    <div class="option-panel">
-      <div class="option-label"><span class="dot"></span>Passes</div>
-      <div class="option-btns">
-        <button class="opt-btn active" data-pass="1" onclick="selectPass(this)">1-pass</button>
-        <button class="opt-btn"        data-pass="2" onclick="selectPass(this)">2-pass</button>
-      </div>
-    </div>
-
-  </div>
-
-  <!-- FFmpeg command -->
-  <div class="ffmpeg-wrap">
-    <div class="ffmpeg-header">
-      <div class="ffmpeg-title">ffmpeg command</div>
-      <button class="ffmpeg-copy-btn" id="ffmpegCopyBtn" onclick="copyFfmpeg()">⎘ Copy command</button>
-    </div>
-    <div class="ffmpeg-code" id="ffmpegCode"></div>
-  </div>
-
-</div>
-
-<div class="toast" id="toast"></div>
-
-<script src="app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

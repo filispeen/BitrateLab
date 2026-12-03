@@ -20,7 +20,7 @@ const HW_CODEC_MAP = {
   'libvvenc':   { nvgpu: null,          amdgpu: null,          intelgpu: null          },
   'libvpx':     { nvgpu: null,          amdgpu: null,          intelgpu: null          },
   'libvpx-vp9': { nvgpu: null,          amdgpu: null,          intelgpu: 'vp9_qsv'    },
-  'libsvtav1': { nvgpu: 'av1_nvenc',   amdgpu: 'av1_amf',    intelgpu: 'av1_qsv'    },
+  'libsvtav1':  { nvgpu: 'av1_nvenc',   amdgpu: 'av1_amf',    intelgpu: 'av1_qsv'    },
   'mpeg2video': { nvgpu: null,          amdgpu: null,          intelgpu: 'mpeg2_qsv'  },
   'mpeg4':      { nvgpu: null,          amdgpu: null,          intelgpu: null          },
   'libtheora':  { nvgpu: null,          amdgpu: null,          intelgpu: null          },
@@ -30,6 +30,18 @@ const HW_CODEC_MAP = {
   'braw':       { nvgpu: null,          amdgpu: null,          intelgpu: null          },
   'rawvideo':   { nvgpu: null,          amdgpu: null,          intelgpu: null          },
 };
+
+const HW_LABELS = { nvgpu: 'NVIDIA GPU', amdgpu: 'AMD GPU', intelgpu: 'Intel GPU' };
+
+const QUALITY_STEPS = [
+  [15,  'Very Low', 'var(--color-accent-tertiary)'],
+  [30,  'Low',      '#ff8e53'],
+  [50,  'Medium',   'var(--color-warning-fg)'],
+  [70,  'Good',     '#9be564'],
+  [85,  'High',     'var(--color-accent-primary)'],
+  [95,  'Ultra',    'var(--color-accent-secondary)'],
+  [100, 'Lossless', '#c97fff'],
+];
 
 // ── State ───────────────────────────────────────────────────────────────────
 
@@ -41,6 +53,7 @@ let currentHw          = 'cpu';
 let currentPasses      = 1;
 let currentOs          = 'linux';
 let rawBitrate = 0, rawMin = 0, rawMax = 0;
+let rawGpuRenderer = '';
 
 // ── Formatters ───────────────────────────────────────────────────────────────
 
@@ -48,11 +61,11 @@ function fmtBitrate(mbps) {
   if (mbps < 1) {
     const kb = mbps * 1000;
     return { num: kb.toFixed(0), unit: 'Kbit/s' };
-  } else if (mbps < 1000) {
-    return { num: mbps.toFixed(1), unit: 'Mbit/s' };
-  } else {
-    return { num: (mbps / 1000).toFixed(2), unit: 'Gbit/s' };
   }
+  if (mbps < 1000) {
+    return { num: mbps.toFixed(1), unit: 'Mbit/s' };
+  }
+  return { num: (mbps / 1000).toFixed(2), unit: 'Gbit/s' };
 }
 
 function fmtBitrateShort(mbps) {
@@ -65,27 +78,71 @@ function toFfmpegBitrate(mbps) {
   return `${Math.round(mbps * 1000)}k`;
 }
 
-function fmtSize(bytes) {
-  if (bytes >= 1e12) return (bytes / 1e12).toFixed(2) + ' TB';
-  if (bytes >= 1e9)  return (bytes / 1e9).toFixed(1)  + ' GB';
-  if (bytes >= 1e6)  return (bytes / 1e6).toFixed(0)  + ' MB';
-  return (bytes / 1e3).toFixed(0) + ' KB';
+function fmtSizeDetailed(bytes) {
+  if (bytes <= 0) return { num: '0', unit: 'MB' };
+  if (bytes >= 1e12) return { num: (bytes / 1e12).toFixed(2), unit: 'TB' };
+  if (bytes >= 1e9) {
+    const val = bytes / 1e9;
+    return { num: val >= 10 ? val.toFixed(1) : val.toFixed(2), unit: 'GB' };
+  }
+  if (bytes >= 1e6) {
+    const val = bytes / 1e6;
+    return { num: val >= 100 ? val.toFixed(0) : (val >= 10 ? val.toFixed(1) : val.toFixed(2)), unit: 'MB' };
+  }
+  if (bytes >= 1e3) {
+    const val = bytes / 1e3;
+    return { num: val >= 10 ? val.toFixed(0) : val.toFixed(1), unit: 'KB' };
+  }
+  return { num: Math.round(bytes).toString(), unit: 'B' };
 }
 
-// ── OS helpers ───────────────────────────────────────────────────────────────
+function fmtSize(bytes) {
+  const f = fmtSizeDetailed(bytes);
+  return `${f.num} ${f.unit}`;
+}
+
+// ── Theme Management ─────────────────────────────────────────────────────────
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  root.setAttribute('data-theme', theme);
+  const toggleBtn = document.getElementById('themeToggle');
+  const toggleText = document.getElementById('themeToggleText');
+  if (toggleBtn && toggleText) {
+    const isLight = theme === 'light';
+    toggleBtn.setAttribute('aria-pressed', String(isLight));
+    toggleBtn.setAttribute('aria-label', isLight ? 'Switch to dark theme' : 'Switch to light theme');
+    toggleText.textContent = isLight ? 'Dark' : 'Light';
+  }
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem('bitrate-calc-theme');
+  } catch {
+    saved = null;
+  }
+  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const initial = saved === 'light' || saved === 'dark' ? saved : (prefersLight ? 'light' : 'dark');
+  applyTheme(initial);
+}
+
+// ── OS Helpers ───────────────────────────────────────────────────────────────
 
 function detectOs() {
   const ua = navigator.userAgent.toLowerCase();
   const pl = (navigator.platform || '').toLowerCase();
-  if (pl.includes('win') || ua.includes('windows')) { console.log('[os] detected: windows'); return 'windows'; }
-  if (pl.includes('mac') || ua.includes('macintosh') || ua.includes('mac os')) { console.log('[os] detected: mac'); return 'mac'; }
-  console.log('[os] detected: linux (fallback)');
+  if (pl.includes('win') || ua.includes('windows')) return 'windows';
+  if (pl.includes('mac') || ua.includes('macintosh') || ua.includes('mac os')) return 'mac';
   return 'linux';
 }
 
 function setOsButton(os) {
   document.querySelectorAll('[data-os]').forEach(b => {
-    b.classList.toggle('active', b.dataset.os === os);
+    const active = b.dataset.os === os;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
   });
 }
 
@@ -94,11 +151,7 @@ function nullDevice() {
   return currentOs === 'windows' ? 'NUL' : '/dev/null';
 }
 
-// ── GPU detection ─────────────────────────────────────────────────────────────
-
-// Uses WebGL renderer string — the most reliable client-side GPU hint available.
-// Returns 'nvgpu' | 'amdgpu' | 'intelgpu' | 'cpu'
-let rawGpuRenderer = '';
+// ── GPU Detection ────────────────────────────────────────────────────────────
 
 function detectGpu() {
   try {
@@ -111,27 +164,21 @@ function detectGpu() {
       ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL).toLowerCase()
       : gl.getParameter(gl.RENDERER).toLowerCase();
     rawGpuRenderer = renderer;
-    console.log('[gpu] WebGL renderer:', renderer);
 
-    if (renderer.includes('nvidia') || renderer.includes('geforce') || renderer.includes('quadro') || renderer.includes('nvenc')) { console.log('[gpu] detected: nvgpu'); return 'nvgpu'; }
-    if (renderer.includes('amd') || renderer.includes('radeon') || renderer.includes('rx '))   { console.log('[gpu] detected: amdgpu'); return 'amdgpu'; }
-    if (renderer.includes('intel') || renderer.includes('iris') || renderer.includes('uhd') || renderer.includes('hd graphics')) { console.log('[gpu] detected: intelgpu'); return 'intelgpu'; }
-  } catch (e) { console.warn('[gpu] WebGL unavailable:', e.message); }
-  console.log('[gpu] detected: cpu (fallback)');
+    if (renderer.includes('nvidia') || renderer.includes('geforce') || renderer.includes('quadro') || renderer.includes('nvenc')) return 'nvgpu';
+    if (renderer.includes('amd') || renderer.includes('radeon') || renderer.includes('rx ')) return 'amdgpu';
+    if (renderer.includes('intel') || renderer.includes('iris') || renderer.includes('uhd') || renderer.includes('hd graphics')) return 'intelgpu';
+  } catch {
+    // WebGL unavailable
+  }
   return 'cpu';
 }
 
-// AV1 hardware encoding support by generation:
-// NVIDIA  — Ada (RTX 40xx) + Blackwell (RTX 50xx) only; RTX 30xx and below: decode only
-// AMD     — RDNA 3 (RX 7xxx) + RDNA 4 (RX 9xxx) only; RX 6xxx and below: decode only
-// Intel   — Arc discrete (Alchemist A-series, Battlemage B-series) only; iGPU (UHD/Iris): no encode
 function isAv1HwEncodeSupported(hw, renderer) {
   if (hw === 'cpu') return true;
   const r = renderer;
-
   const model = r.match(/\b(\d{4})\b/);
-  const gen = model ? Math.floor(parseInt(model[1]) / 100) : null;
-  console.log(`[av1-check] hw=${hw} model=${model?.[1]} gen=${gen}`);
+  const gen = model ? Math.floor(parseInt(model[1], 10) / 100) : null;
 
   if (hw === 'nvgpu')    return gen !== null && gen >= 40;
   if (hw === 'amdgpu')   return gen !== null && gen >= 70;
@@ -141,11 +188,13 @@ function isAv1HwEncodeSupported(hw, renderer) {
 
 function setHwButton(hw) {
   document.querySelectorAll('[data-hw]').forEach(b => {
-    b.classList.toggle('active', b.dataset.hw === hw);
+    const active = b.dataset.hw === hw;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
   });
 }
 
-// ── Codec resolution ─────────────────────────────────────────────────────────
+// ── Codec Resolution ─────────────────────────────────────────────────────────
 
 function resolveCodec(baseCodec, hw) {
   if (hw === 'cpu') return baseCodec;
@@ -160,88 +209,112 @@ function isHwSupported(baseCodec, hw) {
   return !!(map && map[hw]);
 }
 
-const HW_LABELS = { nvgpu: 'NVIDIA GPU', amdgpu: 'AMD GPU', intelgpu: 'Intel GPU' };
+function getActiveResolution() {
+  const resSelect = document.getElementById('resolution').value;
+  if (resSelect === 'custom') {
+    const width  = Math.max(1, parseInt(document.getElementById('customW').value, 10) || 1920);
+    const height = Math.max(1, parseInt(document.getElementById('customH').value, 10) || 1080);
+    return { resSelect, width, height };
+  }
+  const [width, height] = resSelect.split('x').map(Number);
+  return { resSelect, width, height };
+}
 
-// ── Event handlers ───────────────────────────────────────────────────────────
+function getActiveFps() {
+  const fpsRaw = document.getElementById('fps').value;
+  if (fpsRaw === 'custom') {
+    return Math.max(1, parseInt(document.getElementById('customFps').value, 10) || 60);
+  }
+  return parseInt(fpsRaw, 10);
+}
+
+// ── UI Sync & Event Handlers ─────────────────────────────────────────────────
+
+function syncSliderVars(slider) {
+  slider.style.setProperty('--attr-min', slider.min || '1');
+  slider.style.setProperty('--attr-max', slider.max || '100');
+  slider.style.setProperty('--control-value', slider.value);
+}
 
 function onResChange() {
   const val = document.getElementById('resolution').value;
-  document.getElementById('customResWrap').style.display = val === 'custom' ? 'grid' : 'none';
+  document.getElementById('customResWrap').hidden = val !== 'custom';
   calculate();
 }
 
 function onFpsChange() {
   const val = document.getElementById('fps').value;
-  document.getElementById('customFpsWrap').style.display = val === 'custom' ? 'grid' : 'none';
+  document.getElementById('customFpsWrap').hidden = val !== 'custom';
   calculate();
 }
 
 function selectCodec(btn) {
-  document.querySelectorAll('.codec-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
+  document.querySelectorAll('.codec-btn').forEach(b => {
+    const active = b === btn;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
   currentCodecFactor = parseFloat(btn.dataset.factor);
   currentCodecName   = btn.dataset.codec;
   currentFfCodec     = btn.dataset.ffcodec;
   currentFfProfile   = btn.dataset.ffprofile || null;
-  console.log(`[codec] ${currentCodecName} | ffcodec: ${currentFfCodec} | profile: ${currentFfProfile} | factor: ${currentCodecFactor}`);
   calculate();
 }
 
 function selectHw(btn) {
-  document.querySelectorAll('[data-hw]').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
   currentHw = btn.dataset.hw;
-  console.log(`[hw] selected: ${currentHw} | codec ${currentFfCodec} supported: ${isHwSupported(currentFfCodec, currentHw)}`);
+  setHwButton(currentHw);
   calculate();
 }
 
 function selectPass(btn) {
-  document.querySelectorAll('[data-pass]').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  currentPasses = parseInt(btn.dataset.pass);
-  console.log(`[pass] ${currentPasses}-pass encoding`);
+  document.querySelectorAll('[data-pass]').forEach(b => {
+    const active = b === btn;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  currentPasses = parseInt(btn.dataset.pass, 10);
   calculate();
 }
 
 function selectOs(btn) {
-  document.querySelectorAll('[data-os]').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
   currentOs = btn.dataset.os;
+  setOsButton(currentOs);
   calculate();
 }
 
 function setQuality(val, btn) {
-  document.getElementById('quality').value = val;
-  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  calculate();
-}
-
-function onSliderChange() {
-  const q = parseInt(document.getElementById('quality').value);
+  const slider = document.getElementById('quality');
+  slider.value = val;
+  syncSliderVars(slider);
   document.querySelectorAll('.preset-btn').forEach(b => {
-    b.classList.toggle('active', parseInt(b.dataset.q) === q);
+    const active = b === btn;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
   });
   calculate();
 }
 
-// ── Core calculation ─────────────────────────────────────────────────────────
+function onSliderChange() {
+  const slider = document.getElementById('quality');
+  const q = parseInt(slider.value, 10);
+  syncSliderVars(slider);
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    const active = parseInt(b.dataset.q, 10) === q;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  calculate();
+}
+
+// ── Core Calculation ─────────────────────────────────────────────────────────
 
 function calculate() {
-  const resSelect = document.getElementById('resolution').value;
-  let width, height;
-  if (resSelect === 'custom') {
-    width  = parseInt(document.getElementById('customW').value) || 1920;
-    height = parseInt(document.getElementById('customH').value) || 1080;
-  } else {
-    [width, height] = resSelect.split('x').map(Number);
-  }
-
-  const fpsRaw = document.getElementById('fps').value;
-  const fps    = fpsRaw === 'custom'
-    ? (parseInt(document.getElementById('customFps').value) || 60)
-    : parseInt(fpsRaw);
-  const quality = parseInt(document.getElementById('quality').value);
+  const { resSelect, width, height } = getActiveResolution();
+  const fps     = getActiveFps();
+  const slider  = document.getElementById('quality');
+  const quality = parseInt(slider.value, 10);
+  syncSliderVars(slider);
 
   const key         = `${width}x${height}`;
   const baseBitrate = BASE_BITRATES[key] ?? (8.0 * (width * height) / (1920 * 1080));
@@ -249,14 +322,14 @@ function calculate() {
   const fpsFactor     = Math.pow(fps / 30, 0.75);
   const qualityFactor = 0.2 + (quality / 100) * 1.8;
   const bitrate       = baseBitrate * fpsFactor * qualityFactor * currentCodecFactor;
-  console.log('[calc]', { resolution: key, fps, quality, baseBitrate, fpsFactor: +fpsFactor.toFixed(3), qualityFactor: +qualityFactor.toFixed(3), codecFactor: currentCodecFactor, bitrate_mbps: +bitrate.toFixed(3) });
 
   rawBitrate = bitrate;
   rawMin     = bitrate * 0.5;
   rawMax     = bitrate * 1.5;
 
   const bitsPerSec   = bitrate * 1_000_000;
-  const bytesPerMin  = (bitsPerSec * 60) / 8;
+  const bytesPerSec  = bitsPerSec / 8;
+  const bytesPerMin  = bytesPerSec * 60;
   const bytesPerHour = bytesPerMin * 60;
   const pp = (width * height * fps) / 1_000_000;
 
@@ -266,6 +339,7 @@ function calculate() {
   document.getElementById('bitrateUnit').textContent = mf.unit;
   document.getElementById('bitrateMin').textContent  = fmtBitrateShort(rawMin);
   document.getElementById('bitrateMax').textContent  = fmtBitrateShort(rawMax);
+  document.getElementById('sizePerSec').textContent  = fmtSize(bytesPerSec);
   document.getElementById('sizePerMin').textContent  = fmtSize(bytesPerMin);
   document.getElementById('sizePerHour').textContent = fmtSize(bytesPerHour);
   document.getElementById('pixelsPerSec').textContent = pp >= 1000
@@ -273,20 +347,12 @@ function calculate() {
     : pp.toFixed(1) + 'M';
   document.getElementById('codecName').textContent = currentCodecName;
 
-  // Quality label with colour
-  const steps = [
-    [15,  'Very Low', '#ff3e6c'],
-    [30,  'Low',      '#ff7a3e'],
-    [50,  'Medium',   '#ffcc02'],
-    [70,  'Good',     '#a8ff3e'],
-    [85,  'High',     '#00ff9d'],
-    [95,  'Ultra',    '#3e9eff'],
-    [100, 'Lossless', '#c97fff'],
-  ];
-  const s  = steps.find(([t]) => quality <= t) || steps[steps.length - 1];
+  // Quality label & aria-valuetext
+  const s = QUALITY_STEPS.find(([t]) => quality <= t) || QUALITY_STEPS[QUALITY_STEPS.length - 1];
   const ql = document.getElementById('qualityLabel');
-  ql.textContent = s[1];
+  ql.textContent = `${s[1]} · ${quality}%`;
   ql.style.color = s[2];
+  slider.setAttribute('aria-valuetext', `${quality}% — ${s[1]}`);
 
   // Info text
   const resLabel = resSelect === 'custom'
@@ -296,11 +362,12 @@ function calculate() {
     `${resLabel} @ ${fps}fps · ${currentCodecName} · ${s[1]}. ` +
     `VBR range: ${fmtBitrateShort(rawMin)} – ${fmtBitrateShort(rawMax)}.`;
 
+  updateDurationCalculator();
   updateFfmpegBlock(width, height);
   updateHwWarning();
 }
 
-// ── FFmpeg command builder ────────────────────────────────────────────────────
+// ── FFmpeg Command Builder ────────────────────────────────────────────────────
 
 function buildCommandParts(width, height) {
   const bv   = toFfmpegBitrate(rawBitrate);
@@ -313,14 +380,11 @@ function buildCommandParts(width, height) {
   const profile = currentFfProfile;
   const hw      = currentHw;
   const passes  = currentPasses;
-  const fpsRaw = document.getElementById('fps').value;
-  const fpsVal = fpsRaw === 'custom'
-    ? (parseInt(document.getElementById('customFps').value) || 60)
-    : parseInt(fpsRaw);
+  const fpsVal  = getActiveFps();
 
-  let pixFmt    = 'yuv420p';
-  let outputExt = 'mp4';
-  let extraPairs = []; // [['-flag', 'value'], ...]
+  let pixFmt     = 'yuv420p';
+  let outputExt  = 'mp4';
+  const extraPairs = [];
 
   if (base === 'libx264' || codec === 'h264_nvenc' || codec === 'h264_amf' || codec === 'h264_qsv') {
     if      (hw === 'cpu')      extraPairs.push(['-preset', 'slow'],    ['-profile:v', 'high']);
@@ -365,13 +429,14 @@ function buildCommandParts(width, height) {
     outputExt = 'ogv';
   }
 
+  const audioKbps = getAudioKbps();
   const noVbr = base === 'libsvtav1' && hw === 'cpu';
-  return { codec, pixFmt, outputExt, extraPairs, bv, minV, maxV, buf, fpsVal, hw, passes, noVbr };
+  return { codec, pixFmt, outputExt, extraPairs, bv, minV, maxV, buf, fpsVal, hw, passes, noVbr, audioKbps };
 }
 
 function updateFfmpegBlock(width, height) {
   const d = buildCommandParts(width, height);
-  const { codec, pixFmt, outputExt, extraPairs, bv, minV, maxV, buf, fpsVal, hw, passes, noVbr } = d;
+  const { codec, pixFmt, outputExt, extraPairs, bv, minV, maxV, buf, fpsVal, hw, passes, noVbr, audioKbps } = d;
 
   const T    = (cls, text) => `<span class="${cls}">${text}</span>`;
   const flag = t => T('tok-flag', t);
@@ -403,10 +468,13 @@ function updateFfmpegBlock(width, height) {
     lines.push(`  ${flag('-bufsize')} ${val(buf)}`);
 
     if (passes === 1 || passNum === 2) {
-      lines.push(`  ${flag('-acodec')} ${val('aac')} ${flag('-b:a')} ${val('192k')}`);
+      if (audioKbps > 0) {
+        lines.push(`  ${flag('-acodec')} ${val('aac')} ${flag('-b:a')} ${val(audioKbps + 'k')}`);
+      } else {
+        lines.push(`  ${flag('-an')}`);
+      }
       lines.push(`  ${T('tok-file', `output.${outputExt}`)}`);
     } else {
-      // Pass 1: discard output
       lines.push(`  ${flag('-f')} ${val(outputExt === 'webm' ? 'webm' : 'mp4')} ${T('tok-file', nullDevice())}`);
     }
 
@@ -427,65 +495,85 @@ function updateFfmpegBlock(width, height) {
   document.getElementById('ffmpegCode').innerHTML = html;
 }
 
-// ── Copy helpers ──────────────────────────────────────────────────────────────
+// ── Copy Helpers ──────────────────────────────────────────────────────────────
 
-function clipboardWrite(text) {
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-  } else {
-    fallbackCopy(text);
+function legacyCopy(text) {
+  const previousFocus = document.activeElement;
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+  document.body.append(ta);
+  ta.select();
+  try {
+    return document.execCommand('copy');
+  } finally {
+    ta.remove();
+    previousFocus?.focus({ preventScroll: true });
   }
 }
 
-function fallbackCopy(text) {
-  const ta = Object.assign(document.createElement('textarea'), {
-    value: text,
-    style: 'position:fixed;opacity:0',
-  });
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand('copy');
-  document.body.removeChild(ta);
+async function clipboardWrite(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return legacyCopy(text);
+    }
+  }
+  return legacyCopy(text);
 }
 
 function flashEl(id) {
   const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('flash');
+  void el.offsetWidth;
   el.classList.add('flash');
   setTimeout(() => el.classList.remove('flash'), 700);
 }
 
 let toastTimer;
+let lastToastMessage = '';
 function showToast(msg) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
+  if (!t) return;
+  let announced = msg;
+  if (announced === lastToastMessage) announced += '\u00A0';
+  lastToastMessage = announced;
+
+  t.textContent = '';
   t.classList.add('show');
+  requestAnimationFrame(() => {
+    t.textContent = announced;
+  });
+
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    t.textContent = '';
+  }, 2400);
 }
 
-// Click main bitrate → copy as -b:v flag
-function copyMain() {
+async function copyMain() {
   const text = `-b:v ${toFfmpegBitrate(rawBitrate)}`;
-  console.log('[copy] bitrate flag:', text);
-  clipboardWrite(text);
+  const ok = await clipboardWrite(text);
   flashEl('bitrateVal');
-  showToast(`Copied: ${text}`);
+  showToast(ok ? `Copied: ${text}` : 'Copy failed');
 }
 
-// Click Min/Max stat cards → copy as -minrate / -maxrate flag
-function copyStat(id, type) {
+async function copyStat(id, type) {
   const mbps = type === 'min' ? rawMin : rawMax;
   const flag = type === 'min' ? '-minrate' : '-maxrate';
   const text = `${flag} ${toFfmpegBitrate(mbps)}`;
-  clipboardWrite(text);
+  const ok = await clipboardWrite(text);
   flashEl(id);
-  showToast(`Copied: ${text}`);
+  showToast(ok ? `Copied: ${text}` : 'Copy failed');
 }
 
-// Build a clean single-line command (or two joined by &&) for clipboard
 function buildPlainCommand(width, height) {
   const d = buildCommandParts(width, height);
-  const { codec, pixFmt, outputExt, extraPairs, bv, minV, maxV, buf, fpsVal, hw, passes, noVbr } = d;
+  const { codec, pixFmt, outputExt, extraPairs, bv, minV, maxV, buf, fpsVal, hw, passes, noVbr, audioKbps } = d;
 
   const hwFlags = hw === 'nvgpu'    ? '-hwaccel cuda '
                 : hw === 'amdgpu'   ? '-hwaccel d3d11va '
@@ -496,55 +584,212 @@ function buildPlainCommand(width, height) {
   const tail    = noVbr
     ? `-b:v ${bv} -minrate ${minV} -bufsize ${buf}`
     : `-b:v ${bv} -minrate ${minV} -maxrate ${maxV} -bufsize ${buf}`;
+  const audioPart = audioKbps > 0 ? `-acodec aac -b:a ${audioKbps}k` : '-an';
 
   if (passes === 1) {
-    return `${base} ${tail} -acodec aac -b:a 192k output.${outputExt}`.replace(/\s+/g, ' ').trim();
+    return `${base} ${tail} ${audioPart} output.${outputExt}`.replace(/\s+/g, ' ').trim();
   }
 
   const p1 = `${base} -pass 1 -an ${tail} -f ${outputExt === 'webm' ? 'webm' : 'mp4'} ${nullDevice()}`.replace(/\s+/g, ' ').trim();
-  const p2 = `${base} -pass 2 ${tail} -acodec aac -b:a 192k output.${outputExt}`.replace(/\s+/g, ' ').trim();
+  const p2 = `${base} -pass 2 ${tail} ${audioPart} output.${outputExt}`.replace(/\s+/g, ' ').trim();
   return `${p1} && ${p2}`;
 }
 
-// Copy full ffmpeg command as one-liner
-function copyFfmpeg() {
-  const resSelect = document.getElementById('resolution').value;
-  let width, height;
-  if (resSelect === 'custom') {
-    width  = parseInt(document.getElementById('customW').value) || 1920;
-    height = parseInt(document.getElementById('customH').value) || 1080;
-  } else {
-    [width, height] = resSelect.split('x').map(Number);
-  }
+// ── Duration & File Size Calculator ──────────────────────────────────────────
 
-  const plain = buildPlainCommand(width, height);
-  console.log('[copy] full command:', plain);
-  clipboardWrite(plain);
-
-  const btn = document.getElementById('ffmpegCopyBtn');
-  btn.classList.add('flash');
-  btn.textContent = '✓ Copied!';
-  setTimeout(() => { btn.classList.remove('flash'); btn.textContent = '⎘ Copy command'; }, 1800);
-  showToast('One-liner copied!');
+function getAudioKbps() {
+  const el = document.getElementById('audioBitrate');
+  return el ? (parseInt(el.value, 10) || 0) : 192;
 }
 
-// ── HW codec support warning ────────────────────────────────────────────────
+function getDurationSeconds() {
+  const h = Math.max(0, parseInt(document.getElementById('durH')?.value, 10) || 0);
+  const m = Math.max(0, parseInt(document.getElementById('durM')?.value, 10) || 0);
+  const s = Math.max(0, parseInt(document.getElementById('durS')?.value, 10) || 0);
+  return (h * 3600) + (m * 60) + s;
+}
+
+function formatDurationText(totalSec) {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const parts = [];
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0 || h > 0) parts.push(`${m}m`);
+  parts.push(`${s}s`);
+  return parts.join(' ');
+}
+
+function updateDurationCalculator() {
+  const totalSec  = getDurationSeconds();
+  const audioKbps = getAudioKbps();
+
+  const videoBitsPerSec  = rawBitrate * 1_000_000;
+  const videoBytesPerSec = videoBitsPerSec / 8;
+
+  const audioBitsPerSec  = audioKbps * 1_000;
+  const audioBytesPerSec = audioBitsPerSec / 8;
+
+  const totalBytesPerSec = videoBytesPerSec + audioBytesPerSec;
+
+  const secFmt = fmtSize(totalBytesPerSec);
+  const calcSecRate = document.getElementById('calcSecRate');
+  if (calcSecRate) calcSecRate.textContent = `${secFmt}/s`;
+
+  const calcDetailSec = document.getElementById('calcDetailSec');
+  if (calcDetailSec) calcDetailSec.textContent = `${secFmt}/s`;
+
+  const totalBytes = totalBytesPerSec * totalSec;
+  const videoBytes = videoBytesPerSec * totalSec;
+  const audioBytes = audioBytesPerSec * totalSec;
+
+  const minBytes = ((rawMin * 1_000_000 / 8) + audioBytesPerSec) * totalSec;
+  const maxBytes = ((rawMax * 1_000_000 / 8) + audioBytesPerSec) * totalSec;
+
+  const tf = fmtSizeDetailed(totalBytes);
+  const sizeValEl  = document.getElementById('calcFileSizeVal');
+  const sizeUnitEl = document.getElementById('calcFileSizeUnit');
+  if (sizeValEl && sizeUnitEl) {
+    if (totalSec === 0) {
+      sizeValEl.textContent  = '0';
+      sizeUnitEl.textContent = 'MB';
+    } else {
+      sizeValEl.textContent  = tf.num;
+      sizeUnitEl.textContent = tf.unit;
+    }
+  }
+
+  const quickEst = document.getElementById('sizeEstQuick');
+  if (quickEst) {
+    quickEst.textContent = totalSec === 0 ? '0 MB' : fmtSize(totalBytes);
+  }
+
+  const videoEl = document.getElementById('calcDetailVideo');
+  if (videoEl) videoEl.textContent = fmtSize(videoBytes);
+
+  const audioEl = document.getElementById('calcDetailAudio');
+  if (audioEl) audioEl.textContent = audioKbps > 0 ? fmtSize(audioBytes) : 'None';
+
+  const vbrEl = document.getElementById('calcDetailVbr');
+  if (vbrEl) {
+    vbrEl.textContent = totalSec > 0
+      ? `${fmtSize(minBytes)} – ${fmtSize(maxBytes)}`
+      : '—';
+  }
+
+  const formulaEl = document.getElementById('calcFormula');
+  if (formulaEl) {
+    if (totalSec > 0) {
+      const durStr = formatDurationText(totalSec);
+      const audioText = audioKbps > 0 ? ` (+${audioKbps}k audio)` : ' (no audio)';
+      formulaEl.textContent = `${totalSec}s (${durStr}) × ${secFmt}/s${audioText}`;
+    } else {
+      formulaEl.textContent = 'Enter duration above to calculate expected size.';
+    }
+  }
+}
+
+function onDurationInput() {
+  const sec = getDurationSeconds();
+  document.querySelectorAll('.dur-preset-btn').forEach(btn => {
+    const active = parseInt(btn.dataset.dur, 10) === sec;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  updateDurationCalculator();
+}
+
+function selectDurationPreset(btn) {
+  const h = parseInt(btn.dataset.h, 10) || 0;
+  const m = parseInt(btn.dataset.m, 10) || 0;
+  const s = parseInt(btn.dataset.s, 10) || 0;
+
+  const durHEl = document.getElementById('durH');
+  const durMEl = document.getElementById('durM');
+  const durSEl = document.getElementById('durS');
+  if (durHEl) durHEl.value = h;
+  if (durMEl) durMEl.value = m;
+  if (durSEl) durSEl.value = s;
+
+  document.querySelectorAll('.dur-preset-btn').forEach(b => {
+    const active = b === btn;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+
+  updateDurationCalculator();
+}
+
+function onAudioChange() {
+  const { width, height } = getActiveResolution();
+  updateDurationCalculator();
+  updateFfmpegBlock(width, height);
+}
+
+function scrollToSizeCalc() {
+  const el = document.getElementById('sizeCalcSection');
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    flashEl('calcFileSizeVal');
+  }
+}
+
+async function copySize(id, label) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const text = el.textContent.trim();
+  const ok = await clipboardWrite(text);
+  flashEl(id);
+  showToast(ok ? `Copied ${label || 'Size'}: ${text}` : 'Copy failed');
+}
+
+async function copyCalculatedSize() {
+  const val = document.getElementById('calcFileSizeVal')?.textContent.trim();
+  const unit = document.getElementById('calcFileSizeUnit')?.textContent.trim();
+  if (!val || val === '—') return;
+  const text = `${val} ${unit}`;
+  const ok = await clipboardWrite(text);
+  flashEl('calcFileSizeVal');
+  showToast(ok ? `Copied file size: ${text}` : 'Copy failed');
+}
+
+let ffmpegBtnTimer;
+async function copyFfmpeg() {
+  const { width, height } = getActiveResolution();
+  const plain = buildPlainCommand(width, height);
+  const ok = await clipboardWrite(plain);
+
+  const btn = document.getElementById('ffmpegCopyBtn');
+  const label = document.getElementById('ffmpegCopyLabel');
+  if (btn && label) {
+    clearTimeout(ffmpegBtnTimer);
+    btn.removeAttribute('data-copied');
+    void btn.offsetWidth;
+    if (ok) {
+      btn.setAttribute('data-copied', '');
+      label.textContent = 'Copied!';
+    }
+    ffmpegBtnTimer = setTimeout(() => {
+      btn.removeAttribute('data-copied');
+      label.textContent = 'Copy command';
+    }, 1800);
+  }
+  showToast(ok ? 'One-liner copied!' : 'Copy failed');
+}
+
+// ── HW Codec Support Warning ────────────────────────────────────────────────
 
 function updateHwWarning() {
   const el = document.getElementById('hwWarn');
-  if (!el) return;
+  const textEl = document.getElementById('hwWarnText');
+  if (!el || !textEl) return;
 
-  // General codec+hw compatibility check
   if (currentHw !== 'cpu' && !isHwSupported(currentFfCodec, currentHw)) {
-    const msg = currentCodecName + ' does not support hardware encoding on ' + HW_LABELS[currentHw] +
-      ' - command generated for CPU encoder (' + currentFfCodec + ').';
-    console.warn('[hw-warn] codec unsupported:', msg);
-    el.querySelector('span').textContent = msg;
-    el.style.display = 'flex';
+    textEl.textContent = `${currentCodecName} does not support hardware encoding on ${HW_LABELS[currentHw]} — command generated for CPU encoder (${currentFfCodec}).`;
+    el.hidden = false;
     return;
   }
 
-  // AV1-specific generation check (RTX 40+/50+, RX 7000+/9000+, Arc only)
   if (currentFfCodec === 'libsvtav1' && currentHw !== 'cpu' && rawGpuRenderer) {
     if (!isAv1HwEncodeSupported(currentHw, rawGpuRenderer)) {
       const genNote = {
@@ -552,24 +797,84 @@ function updateHwWarning() {
         amdgpu:   'only RX 7000 (RDNA 3) and RX 9000 (RDNA 4)',
         intelgpu: 'only Arc A-series and B-series (discrete GPUs)',
       }[currentHw] || '';
-      const msg = 'AV1 encode: Your ' + HW_LABELS[currentHw] + ' generation does not support AV1 hardware encoding (' + genNote + ').';
-      console.warn('[hw-warn] AV1 gen unsupported:', msg);
-      el.querySelector('span').textContent = msg;
-      el.style.display = 'flex';
+      textEl.textContent = `AV1 encode: Your ${HW_LABELS[currentHw]} generation does not support AV1 hardware encoding (${genNote}).`;
+      el.hidden = false;
       return;
     }
   }
 
-  el.style.display = 'none';
+  el.hidden = true;
 }
 
-// ── Init ──────────────────────────────────────────────────────────────────────
+// ── Event Binding & Init ──────────────────────────────────────────────────────
 
+function bindEvents() {
+  document.getElementById('themeToggle')?.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    const next = current === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    try {
+      localStorage.setItem('bitrate-calc-theme', next);
+    } catch {
+      // ignore storage errors
+    }
+  });
+
+  document.getElementById('resolution')?.addEventListener('change', onResChange);
+  document.getElementById('fps')?.addEventListener('change', onFpsChange);
+  document.getElementById('customW')?.addEventListener('input', calculate);
+  document.getElementById('customH')?.addEventListener('input', calculate);
+  document.getElementById('customFps')?.addEventListener('input', calculate);
+
+  document.querySelectorAll('.codec-btn').forEach(btn => {
+    btn.addEventListener('click', () => selectCodec(btn));
+  });
+
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => setQuality(parseInt(btn.dataset.q, 10), btn));
+  });
+
+  document.getElementById('quality')?.addEventListener('input', onSliderChange);
+
+  ['durH', 'durM', 'durS'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', onDurationInput);
+  });
+
+  document.getElementById('audioBitrate')?.addEventListener('change', onAudioChange);
+
+  document.querySelectorAll('.dur-preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => selectDurationPreset(btn));
+  });
+
+  document.querySelectorAll('[data-hw]').forEach(btn => {
+    btn.addEventListener('click', () => selectHw(btn));
+  });
+
+  document.querySelectorAll('[data-pass]').forEach(btn => {
+    btn.addEventListener('click', () => selectPass(btn));
+  });
+
+  document.querySelectorAll('[data-os]').forEach(btn => {
+    btn.addEventListener('click', () => selectOs(btn));
+  });
+
+  document.getElementById('copyMainBtn')?.addEventListener('click', copyMain);
+  document.getElementById('copyMinBtn')?.addEventListener('click', () => copyStat('bitrateMin', 'min'));
+  document.getElementById('copyMaxBtn')?.addEventListener('click', () => copyStat('bitrateMax', 'max'));
+  document.getElementById('copySizeSecBtn')?.addEventListener('click', () => copySize('sizePerSec', 'Size / sec'));
+  document.getElementById('copySizeMinBtn')?.addEventListener('click', () => copySize('sizePerMin', 'Size / min'));
+  document.getElementById('copySizeHourBtn')?.addEventListener('click', () => copySize('sizePerHour', 'Size / hour'));
+  document.getElementById('jumpSizeBtn')?.addEventListener('click', scrollToSizeCalc);
+  document.getElementById('copyCalcSizeBtn')?.addEventListener('click', copyCalculatedSize);
+  document.getElementById('ffmpegCopyBtn')?.addEventListener('click', copyFfmpeg);
+}
+
+initTheme();
 currentOs = detectOs();
 setOsButton(currentOs);
 
 currentHw = detectGpu();
 setHwButton(currentHw);
 
-console.log('[init] Bitrate Calculator ready | os:', currentOs, '| hw:', currentHw);
+bindEvents();
 calculate();
