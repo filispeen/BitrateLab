@@ -1,0 +1,6 @@
+{
+  "name": "BitrateLab",
+  "description": "Precision video bitrate, file size, and encoding calculator for any video codec, resolution, and framerate.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

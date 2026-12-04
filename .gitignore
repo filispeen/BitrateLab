@@ -1,4 +1,8 @@
-*.tmp
-*.zip
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
 *.log
-*.txt
+.env*
+!.env.example
