@@ -4,6 +4,7 @@ import {
   CONTAINER_PRESETS,
   VIDEO_CODECS,
   VideoCodecSpec,
+  encoderSupportsMaxrate,
   getCodecById,
 } from './codecs';
 
@@ -168,6 +169,7 @@ export function formatAspectRatio(width: number, height: number): string {
  */
 export function resolveCodecSpec(codecId: string, customCodec: CustomCodecConfig): VideoCodecSpec {
   if (codecId === 'custom') {
+    const ffmpegEncoder = customCodec.ffmpegEncoder.trim() || 'libx264';
     return {
       id: 'custom',
       name: customCodec.name.trim() || 'Custom Codec',
@@ -179,7 +181,9 @@ export function resolveCodecSpec(codecId: string, customCodec: CustomCodecConfig
       referenceMbps1080p30: Math.max(1, customCodec.referenceMbps1080p30),
       defaultChroma: '4:2:0',
       defaultBitDepth: 8,
-      ffmpegEncoder: customCodec.ffmpegEncoder.trim() || 'libx264',
+      ffmpegEncoder,
+      supportsMaxrate:
+        customCodec.scalingModel === 'interframe' && encoderSupportsMaxrate(ffmpegEncoder),
       defaultContainer: 'mp4',
       notes: 'Custom codec profile with user-specified efficiency or mezzanine reference bitrate.',
     };
@@ -351,10 +355,18 @@ export function buildFfmpegCommand(
       ? '-c:a pcm_s16le'
       : `-c:a aac -b:a ${Math.round(audioBitrateKbps)}k`;
 
-  const rateFlags =
-    spec.scalingModel === 'uncompressed' || spec.scalingModel === 'lossless' || spec.scalingModel === 'mezzanine'
-      ? ''
-      : ` -b:v ${bitrateK}k -maxrate ${maxrateK}k -bufsize ${bufsizeK}k`;
+  const isFixedRateModel =
+    spec.scalingModel === 'uncompressed' ||
+    spec.scalingModel === 'lossless' ||
+    spec.scalingModel === 'mezzanine';
+
+  const supportsMaxrate = !isFixedRateModel && spec.supportsMaxrate;
+
+  const rateFlags = isFixedRateModel
+    ? ''
+    : supportsMaxrate
+    ? ` -b:v ${bitrateK}k -maxrate ${maxrateK}k -bufsize ${bufsizeK}k`
+    : ` -b:v ${bitrateK}k -bufsize ${bufsizeK}k`;
 
   return `ffmpeg -i input.mov -vf "scale=${Math.round(width)}:${Math.round(height)},fps=${fpsFormatted}" -c:v ${spec.ffmpegEncoder}${rateFlags} -pix_fmt ${pixFmt} ${audioPart} output.${containerExt}`;
 }

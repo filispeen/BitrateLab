@@ -146,3 +146,63 @@ test('codec comparison matrix and scaling curve include active codec and valid v
   assert.ok(curve.some((p) => p.fps === 72));
   assert.ok(curve.every((p) => p.activeMbps > 0 && p.h264Mbps > 0));
 });
+
+test('ffmpeg command omits -maxrate for AV1 and other encoders that do not support it', () => {
+  const unsupportedBuiltIn = ['av1', 'vvc', 'prores_422', 'dnxhr_hqx', 'mjpeg', 'ffv1', 'uncompressed'];
+  for (const codecId of unsupportedBuiltIn) {
+    const res = calculateBitrate({ ...BASE_INPUT, codecId });
+    assert.equal(res.valid, true, `${codecId} should produce a valid result`);
+    assert.equal(
+      res.ffmpegCommand.includes('-maxrate'),
+      false,
+      `${codecId} command should not include -maxrate, got: ${res.ffmpegCommand}`
+    );
+  }
+
+  // AV1 and VVC still include target video bitrate (-b:v)
+  const av1 = calculateBitrate({ ...BASE_INPUT, codecId: 'av1' });
+  assert.ok(av1.ffmpegCommand.includes('-c:v libsvtav1'));
+  assert.ok(av1.ffmpegCommand.includes('-b:v '));
+
+  const vvc = calculateBitrate({ ...BASE_INPUT, codecId: 'vvc' });
+  assert.ok(vvc.ffmpegCommand.includes('-c:v libvvenc'));
+  assert.ok(vvc.ffmpegCommand.includes('-b:v '));
+
+  // Built-in codecs that do support -maxrate continue to emit it
+  const supportedBuiltIn = ['h264', 'h265', 'vp9', 'vp8', 'mpeg2', 'mpeg4'];
+  for (const codecId of supportedBuiltIn) {
+    const res = calculateBitrate({ ...BASE_INPUT, codecId });
+    assert.equal(
+      res.ffmpegCommand.includes('-maxrate'),
+      true,
+      `${codecId} command should include -maxrate, got: ${res.ffmpegCommand}`
+    );
+  }
+
+  // Custom codecs respect encoder -maxrate compatibility
+  for (const enc of ['libxeve', 'libsvtav1', 'librav1e', 'libvvenc', 'libtheora']) {
+    const res = calculateBitrate({
+      ...BASE_INPUT,
+      codecId: 'custom',
+      customCodec: { ...BASE_INPUT.customCodec, ffmpegEncoder: enc },
+    });
+    assert.equal(
+      res.ffmpegCommand.includes('-maxrate'),
+      false,
+      `custom encoder ${enc} should not include -maxrate, got: ${res.ffmpegCommand}`
+    );
+  }
+
+  for (const enc of ['h264_nvenc', 'libaom-av1', 'libx264']) {
+    const res = calculateBitrate({
+      ...BASE_INPUT,
+      codecId: 'custom',
+      customCodec: { ...BASE_INPUT.customCodec, ffmpegEncoder: enc },
+    });
+    assert.equal(
+      res.ffmpegCommand.includes('-maxrate'),
+      true,
+      `custom encoder ${enc} should include -maxrate, got: ${res.ffmpegCommand}`
+    );
+  }
+});

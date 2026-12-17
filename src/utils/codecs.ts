@@ -31,8 +31,42 @@ export interface VideoCodecSpec {
   defaultChroma: ChromaSubsampling;
   defaultBitDepth: BitDepth;
   ffmpegEncoder: string;
+  /** Whether the FFmpeg encoder supports -maxrate alongside -b:v */
+  supportsMaxrate: boolean;
   defaultContainer: string;
   notes: string;
+}
+
+export const ENCODERS_WITHOUT_MAXRATE = new Set([
+  'libsvtav1',
+  'librav1e',
+  'libvvenc',
+  'libxeve',
+  'libtheora',
+  'libxavs',
+  'libxavs2',
+  'prores',
+  'prores_ks',
+  'prores_aw',
+  'dnxhd',
+  'mjpeg',
+  'ffv1',
+  'huffyuv',
+  'ffvhuff',
+  'utvideo',
+  'rawvideo',
+  'copy',
+  'png',
+  'gif',
+  'bmp',
+  'webp',
+  'libwebp',
+]);
+
+export function encoderSupportsMaxrate(ffmpegEncoder: string): boolean {
+  const primaryToken = ffmpegEncoder.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+  if (!primaryToken) return false;
+  return !ENCODERS_WITHOUT_MAXRATE.has(primaryToken);
 }
 
 export interface ResolutionPreset {
@@ -76,6 +110,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 8,
     ffmpegEncoder: 'libx264',
+    supportsMaxrate: true,
     defaultContainer: 'mp4',
     notes: 'Universal hardware decoding baseline for web, broadcast, and mobile delivery.',
   },
@@ -90,6 +125,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 10,
     ffmpegEncoder: 'libx265',
+    supportsMaxrate: true,
     defaultContainer: 'mp4',
     notes: 'Approx. 35% bitrate reduction over H.264; standard for 4K UHD and HDR streaming.',
   },
@@ -104,6 +140,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 10,
     ffmpegEncoder: 'libsvtav1',
+    supportsMaxrate: false,
     defaultContainer: 'mp4',
     notes: 'Royalty-free next-gen codec achieving ~50% bitrate savings vs H.264 at equal visual fidelity.',
   },
@@ -118,6 +155,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 8,
     ffmpegEncoder: 'libvpx-vp9',
+    supportsMaxrate: true,
     defaultContainer: 'webm',
     notes: 'Open web video codec widely deployed for 1440p and 4K browser streaming.',
   },
@@ -132,6 +170,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 10,
     ffmpegEncoder: 'libvvenc',
+    supportsMaxrate: false,
     defaultContainer: 'mp4',
     notes: 'Successor to HEVC targeting ~35% lower bitrate than H.265 for 4K/8K distribution.',
   },
@@ -146,6 +185,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 8,
     ffmpegEncoder: 'libvpx',
+    supportsMaxrate: true,
     defaultContainer: 'webm',
     notes: 'Legacy royalty-free codec still used in WebRTC real-time communication fallbacks.',
   },
@@ -160,6 +200,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 8,
     ffmpegEncoder: 'mpeg2video',
+    supportsMaxrate: true,
     defaultContainer: 'ts',
     notes: 'Legacy broadcast and optical disc standard requiring roughly 2.1x H.264 bitrate.',
   },
@@ -174,6 +215,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:0',
     defaultBitDepth: 8,
     ffmpegEncoder: 'mpeg4',
+    supportsMaxrate: true,
     defaultContainer: 'mp4',
     notes: 'Pre-AVC codec used in older media players and legacy archival pipelines.',
   },
@@ -191,6 +233,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'prores_ks -profile:v 0',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Lightweight offline editing proxy (45 Mbps at 1080p 29.97fps).',
   },
@@ -206,6 +249,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'prores_ks -profile:v 1',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Balanced broadcast and multi-cam editing codec (102 Mbps at 1080p 29.97fps).',
   },
@@ -221,6 +265,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'prores_ks -profile:v 2',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Industry-standard mezzanine codec for editing and mastering (147 Mbps at 1080p 29.97fps).',
   },
@@ -236,6 +281,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'prores_ks -profile:v 3',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'High-bitrate finishing format preserving fine film grain (220 Mbps at 1080p 29.97fps).',
   },
@@ -251,6 +297,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:4:4',
     defaultBitDepth: 12,
     ffmpegEncoder: 'prores_ks -profile:v 4',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Full chroma resolution VFX and color grading master (330 Mbps at 1080p 29.97fps).',
   },
@@ -266,6 +313,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 8,
     ffmpegEncoder: 'dnxhd -profile:v dnxhr_sq',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Resolution-independent Avid delivery and editing tier (145 Mbps at 1080p 29.97fps).',
   },
@@ -281,6 +329,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'dnxhd -profile:v dnxhr_hqx',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Broadcast-grade 10-bit UHD/4K mastering codec (220 Mbps at 1080p 29.97fps).',
   },
@@ -296,6 +345,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 8,
     ffmpegEncoder: 'mjpeg -q:v 3',
+    supportsMaxrate: false,
     defaultContainer: 'mov',
     notes: 'Frame-by-frame JPEG compression for low-latency capture and camera streams.',
   },
@@ -313,6 +363,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'ffv1 -level 3',
+    supportsMaxrate: false,
     defaultContainer: 'mkv',
     notes: 'Archival mathematically lossless codec averaging ~42% of raw uncompressed data rate.',
   },
@@ -327,6 +378,7 @@ export const VIDEO_CODECS: VideoCodecSpec[] = [
     defaultChroma: '4:2:2',
     defaultBitDepth: 10,
     ffmpegEncoder: 'rawvideo',
+    supportsMaxrate: false,
     defaultContainer: 'raw',
     notes: 'Exact mathematical data rate: Width x Height x FPS x Chroma Factor x Bit Depth.',
   },
