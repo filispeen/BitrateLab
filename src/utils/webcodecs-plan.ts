@@ -126,6 +126,21 @@ export function evaluateWebCodecsEligibility(
 }
 
 /**
+ * Pure check for whether a job whose requested encoder is absent in FFmpeg.wasm
+ * can fall back to WebCodecs instead of failing immediately.
+ */
+export function canFallbackToWebCodecsForMissingFfmpegCodec(
+  plan: CompressionPlan,
+  hasWebCodecsApi: boolean,
+  alreadyAttemptedWebCodecs: boolean
+): boolean {
+  if (alreadyAttemptedWebCodecs || !hasWebCodecsApi) {
+    return false;
+  }
+  return mapFamilyToWebCodecsVideoCodec(plan.codec.family) !== null;
+}
+
+/**
  * Human-readable label for the executed acceleration engine.
  */
 export function formatExecutedEngineLabel(engine: ExecutedEngine): string {

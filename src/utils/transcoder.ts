@@ -10,6 +10,7 @@ import {
 import {
   EngineMode,
   ExecutedEngine,
+  canFallbackToWebCodecsForMissingFfmpegCodec,
   evaluateWebCodecsEligibility,
 } from './webcodecs-plan';
 import {
@@ -824,6 +825,71 @@ export class CompressionController {
 
     const engineMode: EngineMode = options.engineMode ?? 'auto';
     let usedWasmVirtualFs = false;
+    let webCodecsAttempted = false;
+
+    const runWebCodecsPlan = async (
+      planForWebCodecs: CompressionPlan,
+      startDetail: string
+    ): Promise<CompressionResult> => {
+      if (!this.webCodecsRunner) {
+        throw new WebCodecsFallbackError('WebCodecs runner is not configured.');
+      }
+      emitProgress('encoding', 0, startDetail);
+      const wcOutput = await this.webCodecsRunner.run({
+        jobId,
+        file,
+        plan: planForWebCodecs,
+        onProgress: (pct, detail) => {
+          if (this.isStale(jobId)) return;
+          emitProgress('encoding', pct, detail);
+        },
+        onLog: (line) => {
+          if (this.isStale(jobId)) return;
+          this.logBuffer.push(line);
+          emitLogs(false);
+        },
+      });
+
+      if (this.isStale(jobId)) {
+        workerTerminated = true;
+        throw new TranscoderError('JOB_CANCELLED', 'Compression cancelled by user.');
+      }
+
+      const outputBytes = wcOutput.blob.size;
+      const targetBytes = planForWebCodecs.targetSizeBytes;
+      const withinTarget = outputBytes <= targetBytes;
+      const deltaBytes = outputBytes - targetBytes;
+      const compressionRatio = outputBytes > 0 ? file.size / outputBytes : 0;
+      const reductionPercent = file.size > 0 ? ((file.size - outputBytes) / file.size) * 100 : 0;
+      const filename = sanitizeOutputFilename(
+        file.name,
+        formatTargetLabel(targetBytes),
+        planForWebCodecs.codec.family,
+        planForWebCodecs.codec.containerExt
+      );
+
+      emitLogs(true);
+      emitProgress('done', 100, 'Complete');
+
+      return {
+        jobId,
+        blob: wcOutput.blob,
+        filename,
+        mimeType: planForWebCodecs.codec.mimeType,
+        inputBytes: file.size,
+        outputBytes,
+        targetBytes,
+        withinTarget,
+        deltaBytes,
+        compressionRatio,
+        reductionPercent,
+        elapsedMs: Date.now() - startedAt,
+        usedVideoBitrateKbps: planForWebCodecs.videoBitrateKbps,
+        wasmEncoder: planForWebCodecs.codec.wasmEncoder,
+        engineUsed: wcOutput.accelerationMode,
+        logs: this.logBuffer.snapshot(),
+      };
+    };
 
     try {
       // 0. Fast path: try hardware-accelerated WebCodecs worker when eligible
@@ -834,62 +900,9 @@ export class CompressionController {
       );
 
       if (wcEligibility.eligible && this.webCodecsRunner) {
-        emitProgress('encoding', 0, 'Starting WebCodecs hardware encoder...');
+        webCodecsAttempted = true;
         try {
-          const wcOutput = await this.webCodecsRunner.run({
-            jobId,
-            file,
-            plan,
-            onProgress: (pct, detail) => {
-              if (this.isStale(jobId)) return;
-              emitProgress('encoding', pct, detail);
-            },
-            onLog: (line) => {
-              if (this.isStale(jobId)) return;
-              this.logBuffer.push(line);
-              emitLogs(false);
-            },
-          });
-
-          if (this.isStale(jobId)) {
-            workerTerminated = true;
-            throw new TranscoderError('JOB_CANCELLED', 'Compression cancelled by user.');
-          }
-
-          const outputBytes = wcOutput.blob.size;
-          const targetBytes = plan.targetSizeBytes;
-          const withinTarget = outputBytes <= targetBytes;
-          const deltaBytes = outputBytes - targetBytes;
-          const compressionRatio = outputBytes > 0 ? file.size / outputBytes : 0;
-          const reductionPercent = file.size > 0 ? ((file.size - outputBytes) / file.size) * 100 : 0;
-          const filename = sanitizeOutputFilename(
-            file.name,
-            formatTargetLabel(targetBytes),
-            plan.codec.family,
-            plan.codec.containerExt
-          );
-
-          emitLogs(true);
-          emitProgress('done', 100, 'Complete');
-
-          return {
-            jobId,
-            blob: wcOutput.blob,
-            filename,
-            mimeType: plan.codec.mimeType,
-            inputBytes: file.size,
-            outputBytes,
-            targetBytes,
-            withinTarget,
-            deltaBytes,
-            compressionRatio,
-            reductionPercent,
-            elapsedMs: Date.now() - startedAt,
-            usedVideoBitrateKbps: plan.videoBitrateKbps,
-            wasmEncoder: plan.codec.wasmEncoder,
-            engineUsed: wcOutput.accelerationMode,
-            logs: this.logBuffer.snapshot(),
-          };
+          return await runWebCodecsPlan(plan, 'Starting WebCodecs hardware encoder...');
         } catch (wcErr) {
           if (wcErr instanceof WebCodecsCancelledError || this.isStale(jobId)) {
             workerTerminated = true;
@@ -962,6 +975,54 @@ export class CompressionController {
         !availableEncoders.some((e) => e.toLowerCase() === activePlan.codec.wasmEncoder.toLowerCase())
       ) {
         const suggestions = getSuggestedAlternatives(availableEncoders, activePlan.codec.wasmEncoder);
+
+        // If FFmpeg.wasm lacks this encoder, automatically try WebCodecs before failing.
+        if (
+          this.webCodecsRunner &&
+          canFallbackToWebCodecsForMissingFfmpegCodec(
+            activePlan,
+            this.webCodecsRunner.isAvailable(),
+            webCodecsAttempted
+          )
+        ) {
+          webCodecsAttempted = true;
+          const modeNote = activePlan.passMode === '2pass' ? ' (1-pass ABR)' : '';
+          this.logBuffer.push(
+            `[Engine] Encoder ${activePlan.codec.wasmEncoder} is not available in FFmpeg.wasm. Switching to WebCodecs${modeNote}...`
+          );
+          emitLogs(true);
+          try {
+            const wcFallbackPlan: CompressionPlan =
+              activePlan.passMode === '2pass'
+                ? { ...activePlan, passMode: '1pass' }
+                : activePlan;
+            return await runWebCodecsPlan(
+              wcFallbackPlan,
+              `Encoder missing in FFmpeg.wasm. Switching to WebCodecs${modeNote}...`
+            );
+          } catch (wcErr) {
+            if (wcErr instanceof WebCodecsCancelledError || this.isStale(jobId)) {
+              workerTerminated = true;
+              throw new TranscoderError('JOB_CANCELLED', 'Compression cancelled by user.', {
+                cause: wcErr,
+              });
+            }
+            const wcReason =
+              wcErr instanceof WebCodecsFallbackError
+                ? wcErr.reason
+                : wcErr instanceof Error
+                ? wcErr.message
+                : 'WebCodecs unavailable.';
+            this.logBuffer.push(`[WebCodecs] Fallback failed: ${wcReason}`);
+            emitLogs(true);
+            throw new TranscoderError(
+              'CODEC_UNAVAILABLE_IN_BROWSER',
+              `Encoder ${activePlan.codec.wasmEncoder} is not available in FFmpeg.wasm, and WebCodecs fallback failed (${wcReason}). Choose an available codec: ${suggestions.join(', ')}.`,
+              { suggestions, cause: wcErr }
+            );
+          }
+        }
+
         throw new TranscoderError(
           'CODEC_UNAVAILABLE_IN_BROWSER',
           `Encoder ${activePlan.codec.wasmEncoder} is not available in this FFmpeg.wasm build. Choose an available codec: ${suggestions.join(', ')}.`,

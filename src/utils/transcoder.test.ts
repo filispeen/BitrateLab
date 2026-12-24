@@ -21,6 +21,7 @@ import {
   probeLocalVideo,
 } from './transcoder';
 import {
+  canFallbackToWebCodecsForMissingFfmpegCodec,
   computeEvenScaledDimensions,
   evaluateWebCodecsEligibility,
   mapFamilyToWebCodecsVideoCodec,
@@ -569,4 +570,108 @@ test('CompressionController runs WebCodecs fast path without loading WASM and fa
   );
   assert.equal(cancelController.running, false);
 });
+
+test('CompressionController falls back to WebCodecs when codec is missing in FFmpeg.wasm without looping', async () => {
+  // Pure helper checks
+  const av1TwoPass = makePlan('2pass', 'av1');
+  const mpeg2Plan = makePlan('1pass', 'mpeg2');
+  assert.equal(canFallbackToWebCodecsForMissingFfmpegCodec(av1TwoPass, true, false), true);
+  assert.equal(canFallbackToWebCodecsForMissingFfmpegCodec(av1TwoPass, false, false), false);
+  assert.equal(canFallbackToWebCodecsForMissingFfmpegCodec(av1TwoPass, true, true), false);
+  assert.equal(canFallbackToWebCodecsForMissingFfmpegCodec(mpeg2Plan, true, false), false);
+
+  // 1. FFmpeg.wasm lacks AV1 in 2-pass mode -> automatically switches to WebCodecs (1-pass ABR)
+  const wasmNoAv1 = createMockEngine({ encoders: ['libx264', 'libvpx-vp9'] });
+  let capturedPassMode: string | null = null;
+  let wcCalls = 0;
+  const av1WcRunner: WebCodecsRunner = {
+    isAvailable: () => true,
+    cancel: () => {},
+    async run({ plan, onProgress, onLog }) {
+      wcCalls += 1;
+      capturedPassMode = plan.passMode;
+      onLog?.('[WebCodecs] Encoding AV1 natively');
+      onProgress?.(100, 'Native WebCodecs encoding...');
+      return {
+        blob: new Blob([new Uint8Array(2 * BYTES_PER_MIB)], { type: plan.codec.mimeType }),
+        accelerationMode: 'webcodecs-native',
+        usedAudioCodec: 'opus',
+      };
+    },
+  };
+
+  const controller = new CompressionController(wasmNoAv1.engine, LOG_BUFFER_LIMIT, av1WcRunner);
+  const res = await controller.run({
+    file: makeFile(),
+    plan: av1TwoPass,
+    engineMode: 'auto',
+  });
+  assert.equal(wcCalls, 1);
+  assert.equal(capturedPassMode, '1pass');
+  assert.equal(res.engineUsed, 'webcodecs-native');
+  assert.equal(wasmNoAv1.execCalls.length, 0);
+  assert.equal(wasmNoAv1.files.size, 0);
+  assert.ok(res.logs.some((l) => l.includes('not available in FFmpeg.wasm. Switching to WebCodecs')));
+
+  // 2. Explicit FFmpeg.wasm mode with missing H.265 encoder also switches to WebCodecs
+  const wasmNoHevc = createMockEngine({ encoders: ['libx264', 'libvpx-vp9'] });
+  wcCalls = 0;
+  const hevcController = new CompressionController(wasmNoHevc.engine, LOG_BUFFER_LIMIT, av1WcRunner);
+  const hevcRes = await hevcController.run({
+    file: makeFile(),
+    plan: makePlan('1pass', 'h265'),
+    engineMode: 'ffmpeg',
+  });
+  assert.equal(wcCalls, 1);
+  assert.equal(hevcRes.engineUsed, 'webcodecs-native');
+  assert.equal(wasmNoHevc.execCalls.length, 0);
+
+  // 3. When FFmpeg.wasm lacks the codec AND WebCodecs fallback fails -> CODEC_UNAVAILABLE_IN_BROWSER with suggestions
+  const failingWcRunner: WebCodecsRunner = {
+    isAvailable: () => true,
+    cancel: () => {},
+    async run() {
+      wcCalls += 1;
+      throw new WebCodecsFallbackError('Browser cannot encode av1');
+    },
+  };
+  wcCalls = 0;
+  const bothFailController = new CompressionController(
+    wasmNoAv1.engine,
+    LOG_BUFFER_LIMIT,
+    failingWcRunner
+  );
+  await assert.rejects(
+    bothFailController.run({
+      file: makeFile(),
+      plan: av1TwoPass,
+      engineMode: 'auto',
+    }),
+    (err: unknown) =>
+      err instanceof TranscoderError &&
+      err.code === 'CODEC_UNAVAILABLE_IN_BROWSER' &&
+      err.message.includes('WebCodecs fallback failed') &&
+      Boolean(err.suggestions && err.suggestions.length > 0)
+  );
+  assert.equal(wcCalls, 1);
+
+  // 4. When WebCodecs was ALREADY tried in Step 0 and failed, then FFmpeg.wasm also lacks codec -> do NOT retry WebCodecs
+  wcCalls = 0;
+  const noLoopController = new CompressionController(
+    wasmNoAv1.engine,
+    LOG_BUFFER_LIMIT,
+    failingWcRunner
+  );
+  await assert.rejects(
+    noLoopController.run({
+      file: makeFile(),
+      plan: makePlan('1pass', 'av1'),
+      engineMode: 'auto',
+    }),
+    (err: unknown) =>
+      err instanceof TranscoderError && err.code === 'CODEC_UNAVAILABLE_IN_BROWSER'
+  );
+  assert.equal(wcCalls, 1);
+});
+
 
