@@ -37,7 +37,7 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: npx --yes tsx --test src/utils/bitrate.test.ts
+        run: npx --yes tsx --test src/utils/bitrate.test.ts src/utils/compression-plan.test.ts src/utils/transcoder.test.ts
 
       - name: Build static site
         run: npm run build

@@ -15,6 +15,7 @@ import { BitrateReadout } from './components/BitrateReadout';
 import { CodecMatrix } from './components/CodecMatrix';
 import { ScalingCurveChart } from './components/ScalingCurveChart';
 import { SavedPreset, SavedPresetsTable } from './components/SavedPresetsTable';
+import { CompressPanel } from './components/CompressPanel';
 
 const STORAGE_KEY = 'bitratelab_saved_presets_v1';
 const THEME_KEY = 'bitratelab_theme_v1';
@@ -172,6 +173,28 @@ export default function App() {
     setPresets((prev) => prev.filter((p) => p.id !== id));
   };
 
+  const handleDetectedDuration = (durationSeconds: number) => {
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return;
+    setInput((prev) => ({
+      ...prev,
+      mode: 'target_size',
+      durationSeconds: Math.max(1, Math.round(durationSeconds)),
+    }));
+  };
+
+  const handleFocusControl = (elementId: string) => {
+    if (elementId === 'target-file-size') {
+      setInput((prev) => ({ ...prev, mode: 'target_size' }));
+    }
+    window.setTimeout(() => {
+      const el = document.getElementById(elementId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus();
+      }
+    }, 30);
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
       <TopBar
@@ -288,6 +311,19 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {/* Client-side Local Video Compressor synced with BitrateLab state */}
+        <CompressPanel
+          input={input}
+          targetSizeUnit={targetSizeUnit}
+          onDetectedDuration={handleDetectedDuration}
+          onSelectCodec={handleSelectCodec}
+          onFocusControl={handleFocusControl}
+          onTargetFileSizeChange={(targetFileSizeMB) =>
+            setInput((prev) => ({ ...prev, mode: 'target_size', targetFileSizeMB }))
+          }
+          onTargetSizeUnitChange={setTargetSizeUnit}
+        />
 
         {/* Full-Width Codec Comparison Matrix */}
         {result.valid && (

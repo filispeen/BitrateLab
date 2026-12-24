@@ -30,6 +30,12 @@ export function TopBar({ onSavePreset, canSave, savedCount }: TopBarProps) {
             Calculator
           </a>
           <a
+            href="#video-compressor"
+            className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-700"
+          >
+            Compress
+          </a>
+          <a
             href="#codec-matrix"
             className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-700"
           >

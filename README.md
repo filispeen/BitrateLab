@@ -27,6 +27,23 @@
   - **FFmpeg Command Generator:** Live, copyable reference `ffmpeg` command matching all selected parameters
   - **Saved Presets & CSV Export:** Pin configurations in browser `localStorage`, calculate aggregate multi-clip project storage, and export to CSV
   - **Light & Dark Studio Modes:** High-contrast light and dark themes tailored for grading and encoding workspaces
+  - **Local Video Compressor (Target Size):** Compress video files 100% locally in the browser using single-threaded FFmpeg.wasm (`@ffmpeg/ffmpeg` + `@ffmpeg/util`) with zero uploads and no COOP/COEP headers required
+
+## Local Video Compression (Browser-Side)
+
+BitrateLab includes a zero-upload client-side video compressor synced directly with the calculator's `Target File Size`, codec, audio bitrate, and duration controls:
+
+- **Privacy & Lazy Loading:** Video bytes never leave the browser. The FFmpeg.wasm engine (~30 MB) is not downloaded on page load; it loads lazily via `toBlobURL` only when encoding starts (or when probing an unsupported container like `.mkv`).
+- **Iframe & GitHub Pages Compatible:** Runs in single-threaded Web Worker mode without `SharedArrayBuffer` or `crossOriginIsolated` headers.
+- **2-Pass ABR Precision:** Defaults to 2-pass average bitrate encoding with conservative container overhead reservation (2.5% to 3%) to hit the target size reliably, plus a 1-pass VBV option for faster runs and one-click tighter retry if a file overshoots.
+- **Browser Codec Mapping:**
+  - `H.264` (including `h264_nvenc`/`qsv`/`amf`/`videotoolbox`/`vaapi`) → `libx264` (`.mp4`, `aac`, `-movflags +faststart`)
+  - `H.265 / HEVC` (including hardware variants) → `libx265` (`.mp4`, `aac`, `-tag:v hvc1`)
+  - `VP9` → `libvpx-vp9` (`.webm`, `libopus`)
+  - `AV1` → `libaom-av1` or `libsvtav1` depending on active WASM build support
+  - `VP8` → `libvpx` (`.webm`, `libopus`); mezzanine/lossless/uncompressed profiles map to `libx264` (`.mp4`) with an explicit UI notice
+  - Before encoding begins, BitrateLab verifies encoder availability inside the active WASM build and suggests available alternatives if missing.
+- **Memory Limits:** In-memory processing (MEMFS) displays a warning above **300 MiB** and blocks files larger than **1 GiB** to prevent browser tab crashes. All temporary virtual filesystem artifacts and `ObjectURL` handles are deterministically cleaned up on completion, error, cancel, or page unload.
 
 ## Calculation Models
 
@@ -62,7 +79,7 @@ The development server runs at `http://localhost:3000`. No `.env` file or enviro
 | `npm run build` | Build the static production bundle into `dist/` |
 | `npm run preview` | Preview the production build locally |
 | `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
-| `npx tsx --test src/utils/bitrate.test.ts` | Run the pure-logic unit test suite |
+| `npx tsx --test src/utils/bitrate.test.ts src/utils/compression-plan.test.ts src/utils/transcoder.test.ts` | Run the pure-logic unit test suite |
 
 ## Project Structure
 
@@ -74,6 +91,7 @@ The development server runs at `http://localhost:3000`. No `.env` file or enviro
 │   ├── components/
 │   │   ├── BitrateReadout.tsx     # Primary bitrate, storage, transfer, and FFmpeg output
 │   │   ├── CodecMatrix.tsx        # Filterable and sortable codec comparison table
+│   │   ├── CompressPanel.tsx      # Client-side target-size video compressor (FFmpeg.wasm)
 │   │   ├── ParameterControls.tsx  # Codec, resolution, fps, motion, color, audio, duration inputs
 │   │   ├── SavedPresetsTable.tsx  # Saved presets, aggregate storage, and CSV export
 │   │   ├── ScalingCurveChart.tsx  # Interactive SVG framerate scaling curve
@@ -81,7 +99,11 @@ The development server runs at `http://localhost:3000`. No `.env` file or enviro
 │   ├── utils/
 │   │   ├── bitrate.ts             # Core bitrate, BPP, target-size solver, and FFmpeg logic
 │   │   ├── bitrate.test.ts        # Unit tests (node:test)
-│   │   └── codecs.ts              # Codec catalog and resolution/fps/audio/container presets
+│   │   ├── codecs.ts              # Codec catalog and resolution/fps/audio/container presets
+│   │   ├── compression-plan.ts    # Pure target-size compression plan & codec mapping
+│   │   ├── compression-plan.test.ts # Compression plan unit tests (node:test)
+│   │   ├── transcoder.ts          # Lazy FFmpeg.wasm adapter, prober, and CompressionController
+│   │   └── transcoder.test.ts     # Transcoder controller unit tests (node:test)
 │   ├── App.tsx                    # Main workspace state and layout
 │   ├── index.css                  # Tailwind CSS v4 styles and dark mode configuration
 │   └── main.tsx                   # React entrypoint
